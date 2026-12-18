@@ -36,6 +36,14 @@ def order_details(state: State):
             "payment_url": None,
         }
 
+    # Already paid: skip the link so the customer does not pay twice
+    if order.get("payment_status") == 1:
+        return {
+            "messages": [AIMessage(content="Order is already confirmed you need not pay again")],
+            "order_id": None,
+            "payment_url": None,
+        }
+
     return {
         "price": order["price"],
         "order_id": order_id,
@@ -59,7 +67,7 @@ def create_payment_link(
     customer_phone: str
 ):
     payment_link = client.payment_link.create({
-        "amount": int(amount * 100),   # paise
+        "amount": int(round(amount * 100)),   # paise; round, because 19.99 * 100 is 1998.999...
         "currency": "INR",
         "accept_partial": False,
         "reference_id": order_id,

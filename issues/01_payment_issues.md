@@ -78,7 +78,7 @@ files I read sets it to `True`. So `cancel_router` always returns `"continue"` a
 stuck in the payment flow cannot cancel; every message they type is taken as an order id or as "paid".
 **Fix direction:** detect "cancel"/"no" in the user's reply and set `cancel_status`.
 
-### 9. Restarting the bot breaks users who are mid-flow
+### 9. Restarting the bot breaks users who are mid-flow [solved]
 Both graphs use `InMemorySaver` (already noted in `CLAUDE.md`). After a restart, Mongo still
 says `pay_flow_active=True` / `buy_flow_active=True`, but the paused graph is gone. The next
 message is sent as a resume value into an empty thread and either errors or is misread.
@@ -89,19 +89,19 @@ For payments this is worse: the user may already have paid through the link.
 
 ## Medium
 
-### 10. Customer details sent to Razorpay are fake or empty
+### 10. Customer details sent to Razorpay are fake or empty [no]
 `buy_agent.py:51-55` passes `customer_name="Lark-AI"` and `customer_phone=None`, while
 `create_payment_link` sets `"notify": {"sms": True}` and `"reminder_enable": True`
 (`payment_agent.py:57-61`). The real name and phone the user typed in the address block are
 not parsed. With no phone, the SMS and reminders cannot work, and Razorpay records show the wrong customer.
 **Fix direction:** parse Name and Phone from the address input (validate at this edge), pass them on; or turn off sms/reminders.
 
-### 11. Amount conversion can be off by one paisa
+### 11. Amount conversion can be off by one paisa[solved]
 `payment_agent.py:45`: `int(amount * 100)` truncates. For example `19.99 * 100` is
 `1998.9999...` in floating point, so the link would charge 1998 paise.
 **Fix direction:** `int(round(amount * 100))`, or store prices as integer paise.
 
-### 12. Webhook does not check the paid amount or that the order exists
+### 12. Webhook does not check the paid amount or that the order exists[no]
 `webhook.py:46-49` sets `payment_status = 1` without comparing `entity["amount"]` to the
 order's price, and ignores whether `update_one` matched anything (`matched_count == 0`). It
 still returns 200, so Razorpay will not retry and the confirmation is lost without a trace.

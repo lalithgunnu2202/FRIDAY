@@ -362,7 +362,13 @@ After successful payment confirmation:
 - The order is marked as paid.
 - The customer receives an order confirmation.
 
-## 6.4 Order Confirmation
+## 6.4 Payment Link Expiry
+
+Expiry of Razorpay payment links is not part of the current scope.
+
+Payment links currently stay valid until they are paid or the order is cancelled. A payment link expiry feature will be added in a future version.
+
+## 6.5 Order Confirmation
 
 Immediately after payment confirmation, the customer receives an order confirmation message.
 
@@ -918,6 +924,7 @@ The following have explicitly been deferred:
 - Additional languages.
 - Customer opt-out controls for promotional messages.
 - Improvements to the conversation-reset experience.
+- Payment link expiry.
 
 ## 22.3 Unanswered Decisions
 
