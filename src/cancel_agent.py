@@ -4,14 +4,13 @@ from typing import Optional
 
 import razorpay
 
-from dependencies import products, short_term_memory, get_collection, list_unpaid_orders
+from dependencies import short_term_memory, get_collection, list_unpaid_orders, describe_order, pick_choice
 from payment_agent import client
 
 CANCEL_WORDS = ["cancel", "stop", "abort", "never mind"]
 BACK_WORDS = ["no", "back", "never mind"]
 MAX_CANCEL_WORDS = 6  # long messages are addresses or questions, not cancel requests
 PROMPT_TIMEOUT = timedelta(minutes=10)
-ORDER_ID_PATTERN = re.compile(r"ORD[0-9A-F]{5}")
 
 
 def is_cancel(text: str) -> bool:
@@ -46,12 +45,6 @@ def prompt_expired(memory: dict) -> bool:
     return age > PROMPT_TIMEOUT
 
 
-def describe_order(order: dict) -> str:
-    prod = products.find_one({"prod_id": order.get("prod_id")}, {"_id": 0, "title": 1})
-    title = prod.get("title", "Product") if prod else "Product"
-    return f"{order['order_id']} - {title} - Rs {order.get('price')}"
-
-
 def start_cancel(user_id: str) -> list:
     memory = short_term_memory.get(user_id) or {}
     options = []
@@ -84,20 +77,6 @@ def start_cancel(user_id: str) -> list:
         cancel_started_at=datetime.now(timezone.utc),
     )
     return [msg]
-
-
-def pick_choice(text: str, options: list) -> Optional[str]:
-    cleaned = text.strip()
-    if cleaned.isdigit():
-        number = int(cleaned)
-        if 1 <= number <= len(options):
-            return options[number - 1]
-        return None
-
-    found = ORDER_ID_PATTERN.search(cleaned.upper())
-    if found:
-        return found.group()
-    return None
 
 
 def finish_cancel(user_id: str, reply: str, memory: dict) -> Optional[list]:

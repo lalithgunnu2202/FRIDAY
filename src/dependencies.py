@@ -1,6 +1,7 @@
 from langchain.chat_models import init_chat_model
 from langgraph.checkpoint.mongodb import MongoDBSaver
 import os
+import re
 from dotenv import load_dotenv
 from pymongo import MongoClient
 from pymongo.collection import Collection
@@ -76,6 +77,9 @@ def list_unpaid_orders(user_id: str) -> list:
     unpaid = list(orders.find(query, {"_id": 0}))
     return unpaid
 
+ORDER_ID_PATTERN = re.compile(r"ORD[0-9A-F]{5}")
+
+
 class MemoryManager:
     def __init__(self, collection):
         self.collection = collection
@@ -128,3 +132,24 @@ class State(TypedDict, total=False):      # ← add total=False
     order_id: Optional[str]
     payment_url: Optional[str]
     cancel_status:bool
+
+
+@no_trace
+def describe_order(order: dict) -> str:
+    prod = products.find_one({"prod_id": order.get("prod_id")}, {"_id": 0, "title": 1})
+    title = prod.get("title", "Product") if prod else "Product"
+    return f"{order['order_id']} - {title} - Rs {order.get('price')}"
+
+
+def pick_choice(text: str, options: list) -> Optional[str]:
+    cleaned = text.strip()
+    if cleaned.isdigit():
+        number = int(cleaned)
+        if 1 <= number <= len(options):
+            return options[number - 1]
+        return None
+
+    found = ORDER_ID_PATTERN.search(cleaned.upper())
+    if found:
+        return found.group()
+    return None

@@ -1,4 +1,4 @@
-from dependencies import State, short_term_memory,get_collection, no_trace, make_saver
+from dependencies import State, short_term_memory, get_collection, no_trace, make_saver, list_unpaid_orders, describe_order, pick_choice
 from langgraph.types import interrupt
 import razorpay
 from dotenv import load_dotenv
@@ -10,8 +10,35 @@ from langsmith import traceable
 
 @traceable(name="order id to pay msg")
 def order_details(state: State):
-    order_id = interrupt("Please enter your order-id (ORD-XXXXXX) to proceed for the payment")
-    short_term_memory.update(state.get("user_id"), buy_flow_active=False, pay_flow_active=False)
+    user_id = state.get("user_id")
+    unpaid_orders = list_unpaid_orders(user_id)
+    if not unpaid_orders:
+        return {
+            "messages": [AIMessage(content="You have no unpaid orders to pay.")],
+            "order_id": None,
+            "payment_url": None,
+        }
+
+    order_ids = [order["order_id"] for order in unpaid_orders]
+    lines = [f"{number}. {describe_order(order)}" for number, order in enumerate(unpaid_orders, start=1)]
+    menu = "\n".join(lines)
+    reply = interrupt(
+        f"Which order do you want to pay for?\n{menu}\n\n"
+        "Reply with the number or the order id."
+    )
+    short_term_memory.update(user_id, buy_flow_active=False, pay_flow_active=False)
+
+    order_id = pick_choice(reply, order_ids)
+    if order_id is None:
+        return {
+            "messages": [AIMessage(content=(
+                "That is not a valid choice, so the payment flow is ending. "
+                'To pay, say "I want to pay" again and pick an order from the list.'
+            ))],
+            "order_id": None,
+            "payment_url": None,
+        }
+
     orders_collection = get_collection("Spes-AI", "Orders")
     order = orders_collection.find_one({"order_id": order_id}, {"_id": 0})
 
