@@ -1,4 +1,4 @@
-from dependencies import State,products, short_term_memory,get_collection, no_trace
+from dependencies import State,products, short_term_memory,get_collection, no_trace, make_saver
 from langgraph.types import interrupt
 import razorpay
 from dotenv import load_dotenv
@@ -6,7 +6,6 @@ import os
 import traceback
 from langchain_core.messages import AIMessage
 from langgraph.graph import StateGraph,START,END
-from langgraph.checkpoint.memory import InMemorySaver
 from langsmith import traceable
 
 @traceable(name="order id to pay msg")
@@ -189,7 +188,7 @@ pay_build.add_conditional_edges(
 )
 
 pay_build.add_edge("cancel_order", END)
-pay_graph=pay_build.compile(checkpointer=InMemorySaver())
+pay_graph=pay_build.compile(checkpointer=make_saver("pay"))
 
 from langgraph.types import Command
 

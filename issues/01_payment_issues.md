@@ -72,7 +72,7 @@ no way to re-check: the user has to type "I want to pay" again, get classified a
 the LLM, and enter the order id again. `user_input` (line 86) is read but never used, so any text counts as "paid".
 **Fix direction:** keep the user in the flow (loop back to the `interrupt`) until paid or cancelled; only re-check the DB.
 
-### 8. Cancel path in the payment graph can never run
+### 8. Cancel path in the payment graph can never run [solved]
 `cancel_status` is set to `False` in `init_state` (`payment_agent.py:126`) and nothing in the
 files I read sets it to `True`. So `cancel_router` always returns `"continue"` and a user
 stuck in the payment flow cannot cancel; every message they type is taken as an order id or as "paid".

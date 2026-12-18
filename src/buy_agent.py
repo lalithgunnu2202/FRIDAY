@@ -1,7 +1,6 @@
-from dependencies import State,products, short_term_memory, no_trace, reserve_order_id
+from dependencies import State,products, short_term_memory, no_trace, reserve_order_id, make_saver
 from langgraph.types import interrupt
 from langgraph.graph import StateGraph, START, END
-from langgraph.checkpoint.memory import InMemorySaver
 from langchain_core.messages import HumanMessage, AIMessage
 from payment_agent import create_payment_link
 from langsmith import traceable
@@ -165,7 +164,7 @@ builder.add_edge("cancel_order", END)
 
 
 buy_graph = builder.compile(
-    checkpointer=InMemorySaver()
+    checkpointer=make_saver("buy")
 )
 
 # buy_agent.py

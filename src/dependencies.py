@@ -1,5 +1,6 @@
 from langchain.chat_models import init_chat_model
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.mongodb import MongoDBSaver
 import os
 from dotenv import load_dotenv
 from pymongo import MongoClient, TEXT
@@ -42,6 +43,18 @@ def get_collection(db_name:str,col_name:str)->Collection:
     db=client[db_name]
     collection=db[col_name] #collections are different for different user. i will manage them in my mongodb
     return collection
+
+@no_trace
+def make_saver(name: str) -> MongoDBSaver:
+    # One pair of collections per graph, because both graphs use user_id as thread_id
+    client = MongoClient(os.getenv("MONGO_URI"), serverSelectionTimeoutMS=5000)
+    saver = MongoDBSaver(
+        client,
+        db_name="Spes-AI",
+        checkpoint_collection_name=f"{name}-checkpoints",
+        writes_collection_name=f"{name}-checkpoint-writes",
+    )
+    return saver
 
 @no_trace
 def reserve_order_id(max_tries: int = 3) -> Optional[str]:
