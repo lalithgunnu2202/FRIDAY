@@ -55,6 +55,16 @@ def send_telegram_message(chat_id: str, text: str) -> bool:
         return False
 
 
+def clear_pay_flow(user_id: str) -> None:
+    # The bot keeps waiting for "paid" after the webhook confirms payment,
+    # so the user's next message would be taken as that reply
+    if not user_id:
+        return
+
+    memory = get_collection("Spes-AI", "short-term-memory")
+    memory.update_one({"user_id": user_id}, {"$set": {"pay_flow_active": False}})
+
+
 def notify_payment_received(order: dict) -> None:
     user_id = order.get("user_id")
     if not user_id:
@@ -115,6 +125,7 @@ def razorpay_webhook():
             return "ok", 200
 
         print("Database updated successfully.")
+        clear_pay_flow(order.get("user_id"))
         notify_payment_received(order)
 
     return "ok", 200
