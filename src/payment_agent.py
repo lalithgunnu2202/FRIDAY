@@ -3,6 +3,7 @@ from langgraph.types import interrupt
 import razorpay
 from dotenv import load_dotenv
 import os
+import traceback
 from langchain_core.messages import AIMessage
 from langgraph.graph import StateGraph,START,END
 from langgraph.checkpoint.memory import InMemorySaver
@@ -196,8 +197,9 @@ def pay_response(state: State, resume_value: str = None):
         else:
             result = pay_graph.invoke(state, config=config)
     except Exception as e:
+        traceback.print_exc()
         short_term_memory.update(user_id, pay_flow_active=False)
-        result = pay_graph.invoke(state, config=config)
+        return [f"Sorry, an error occurred processing your payment request: {str(e)}"]
 
     if "__interrupt__" in result:
         short_term_memory.update(user_id, pay_flow_active=True)  # still in progress
