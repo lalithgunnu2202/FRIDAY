@@ -25,12 +25,12 @@ and get the order marked as paid without paying.
 `client.utility.verify_webhook_signature(body, signature, secret)`, return 400 on failure.
 Needs a new env var for the webhook secret.
 
-### 2. Webhook runs with `debug=True` on `0.0.0.0`
+### 2. Webhook runs with `debug=True` on `0.0.0.0` [will change it last]
 `webhook.py:55`. The Werkzeug debugger allows running code from the browser if the server is
 reachable (and it is meant to be, through a tunnel, for Razorpay).
 **Fix direction:** `debug=False`, run behind a real WSGI server (gunicorn/waitress) outside local testing.
 
-### 3. Order ids can collide and silently overwrite another customer's order
+### 3. Order ids can collide and silently overwrite another customer's order [solved]
 `buy_agent.py:49` makes `ORD` + 4 hex chars = only 65,536 values. `buy_agent.py:56-66` saves with
 `update_one(..., upsert=True)` and `$set`, so a collision replaces the address, price and payment
 link of an existing order with no error. The collision chance grows quickly with order count
