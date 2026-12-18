@@ -2,10 +2,14 @@ from flask import Flask, request
 from pymongo import MongoClient
 from pymongo.collection import Collection
 import os
+import hmac
+import hashlib
+from dotenv import load_dotenv
 # import asyncio
 # from payment_bot import send_confirmation_message
 
 
+load_dotenv()
 app = Flask(__name__)
 
 import json
@@ -16,10 +20,32 @@ def get_collection(db_name:str,col_name:str)->Collection:
     return collection
 
 
+def is_valid_signature(raw_body: bytes, signature: str) -> bool:
+    secret = os.getenv("RAZORPAY_WEBHOOK_SECRET")
+    if not secret:
+        print("ERROR: RAZORPAY_WEBHOOK_SECRET is not set.")
+        return False
+
+    if not signature:
+        return False
+
+    expected = hmac.new(secret.encode(), raw_body, hashlib.sha256).hexdigest()
+    # compare_digest avoids leaking the match through timing
+    return hmac.compare_digest(expected, signature)
+
+
 @app.route("/razorpay/webhook", methods=["POST"])
 def razorpay_webhook():
+    # Must read the raw bytes: the signature is calculated on them exactly as sent
+    raw_body = request.get_data()
+    signature = request.headers.get("X-Razorpay-Signature", "")
+
+    if not is_valid_signature(raw_body, signature):
+        print("WARNING: Webhook rejected, invalid signature.")
+        return "invalid signature", 400
+
     orders = get_collection("Spes-AI", "Orders")
-    payload = request.json
+    payload = json.loads(raw_body)
 
     # 1. Print the entire JSON payload so you can see its exact structure
     print("--- NEW WEBHOOK RECEIVED ---")
