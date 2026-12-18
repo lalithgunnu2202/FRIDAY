@@ -16,8 +16,18 @@ def order_details(state: State):
     order = orders_collection.find_one({"order_id": order_id}, {"_id": 0})
 
     # Bug 3 fix also applied here ↓
+    # Same message for missing and not-owned orders so users cannot probe which ids exist
+    not_found = {
+        "messages": [AIMessage(content="Order not found. Please check your Order ID.")],
+        # Clear values saved from an earlier run, the checkpoint keeps them per user
+        "order_id": None,
+        "payment_url": None,
+    }
     if not order:
-        return {"messages": [AIMessage(content="Order not found. Please check your Order ID.")]}
+        return not_found
+
+    if order.get("user_id") != state.get("user_id"):
+        return not_found
 
     return {
         "price": order["price"],
@@ -122,6 +132,14 @@ def cancel_router(state: State):
     return "continue"
 
 @no_trace
+def order_router(state: State):
+    if state.get("cancel_status"):
+        return "cancel_order"
+    if not state.get("order_id"):
+        return "end"
+    return "continue"
+
+@no_trace
 def init_state(state: State):
     return {"user_id": state.get("user_id"), "cancel_status":False}
 
@@ -145,10 +163,11 @@ pay_build.add_conditional_edges(
 
 pay_build.add_conditional_edges(
     "order_details",
-    cancel_router,
+    order_router,
     {
         "continue": "payment_agent",
-        "cancel_order": "cancel_order"
+        "cancel_order": "cancel_order",
+        "end": END
     }
 )
 

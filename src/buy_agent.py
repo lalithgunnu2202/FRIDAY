@@ -60,6 +60,7 @@ def take_address(state:State):
     orders.update_one(
         {"order_id": order_id},
         {"$set": {
+            "user_id": state.get("user_id"),
             "address":address,
             "price":state["price"],
             "prod_id":prod_id,
