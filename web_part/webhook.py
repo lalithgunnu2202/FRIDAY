@@ -107,7 +107,7 @@ def razorpay_webhook():
         # Only match unpaid orders, so a repeated event does not notify twice.
         # Returns the order as it was before the update, or None.
         order = orders.find_one_and_update(
-            {"order_id": order_id, "payment_status": 0},
+            {"order_id": order_id, "payment_status": 0, "cancelled": {"$ne": 1}},
             {"$set": {"payment_status": 1}}
         )
         if order is None:

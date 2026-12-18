@@ -65,6 +65,7 @@ def take_address(state:State):
             "price":state["price"],
             "prod_id":prod_id,
             "payment_status":0,
+            "cancelled":0,
             "payment_link_id": payment["payment_link_id"],
             "payment_url": payment["payment_url"]
         }}

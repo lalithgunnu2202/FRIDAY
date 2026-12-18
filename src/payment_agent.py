@@ -30,6 +30,13 @@ def order_details(state: State):
     if order.get("user_id") != state.get("user_id"):
         return not_found
 
+    if order.get("cancelled") == 1:
+        return {
+            "messages": [AIMessage(content="This order was cancelled, so it cannot be paid.")],
+            "order_id": None,
+            "payment_url": None,
+        }
+
     return {
         "price": order["price"],
         "order_id": order_id,

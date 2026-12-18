@@ -61,6 +61,17 @@ def reserve_order_id(max_tries: int = 3) -> Optional[str]:
 
     return None
 
+@no_trace
+def list_unpaid_orders(user_id: str) -> list:
+    orders = get_collection("Spes-AI", "Orders")
+    query = {
+        "user_id": user_id,
+        "payment_status": 0,
+        "cancelled": {"$ne": 1},
+    }
+    unpaid = list(orders.find(query, {"_id": 0}))
+    return unpaid
+
 class MemoryManager:
     def __init__(self, collection):
         self.collection = collection

@@ -11,6 +11,7 @@ from langchain_openrouter import ChatOpenRouter
 from enum import Enum
 from buy_agent import buy_response
 from payment_agent import pay_response
+from cancel_agent import is_cancel, start_cancel, finish_cancel
 from dependencies import llm, State,products, short_term_memory, Intent,productQuery, no_trace
 from langsmith import traceable, tracing_context
 
@@ -176,6 +177,15 @@ def agent(query, user_id: str):
         }
 
         short_term_memory.update(**memory)
+    # Cancel is checked before the buy/pay flags so it works in the middle of those flows
+    if memory.get("cancel_flow_active"):
+        cancel_reply = finish_cancel(user_id, query, memory)
+        if cancel_reply is not None:
+            return cancel_reply
+
+    if is_cancel(query):
+        return start_cancel(user_id)
+
     query_2=f"""this is previous product id {memory.get("prod_id")}\nthis is current query:{query}\nfor any query answer in the specified format only."""
     # Check active flows ONLY if not a payment intent
     # (prevents stale buy_flow from hijacking payment)
