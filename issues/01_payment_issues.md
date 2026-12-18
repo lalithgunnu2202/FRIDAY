@@ -60,13 +60,13 @@ it can raise up to `bot.py`. The first error is never logged or shown.
 **Fix direction:** route "order not found" to `END` (or back to the order-id prompt) and make
 `pay_response` log the error and return a clear message, like `buy_response` does.
 
-### 6. The user is never told when payment succeeds
+### 6. The user is never told when payment succeeds [solved]
 The webhook only updates the DB (the `send_confirmation_message` import is commented out at
 `webhook.py:5-6`). The customer has to come back and type "paid", and the payment prompt says
 so. Nothing links the order to a Telegram chat (issue 4), so a push message is not possible today.
 **Fix direction:** store `chat_id` on the order, and have the webhook (or a small notifier) send the Telegram message after a verified capture.
 
-### 7. If payment is not yet captured, the user must restart the whole flow
+### 7. If payment is not yet captured, the user must restart the whole flow [no]
 `payment_agent.py:99-103` replies "try again using the same link" and the graph ends. There is
 no way to re-check: the user has to type "I want to pay" again, get classified as `PAYMENT` by
 the LLM, and enter the order id again. `user_input` (line 86) is read but never used, so any text counts as "paid".

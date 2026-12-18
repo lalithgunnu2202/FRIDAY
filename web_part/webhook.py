@@ -4,6 +4,9 @@ from pymongo.collection import Collection
 import os
 import hmac
 import hashlib
+import urllib.error
+import urllib.parse
+import urllib.request
 from dotenv import load_dotenv
 # import asyncio
 # from payment_bot import send_confirmation_message
@@ -32,6 +35,39 @@ def is_valid_signature(raw_body: bytes, signature: str) -> bool:
     expected = hmac.new(secret.encode(), raw_body, hashlib.sha256).hexdigest()
     # compare_digest avoids leaking the match through timing
     return hmac.compare_digest(expected, signature)
+
+
+def send_telegram_message(chat_id: str, text: str) -> bool:
+    token = os.getenv("TELEGRAM_BOT_TOKEN")
+    if not token:
+        print("ERROR: TELEGRAM_BOT_TOKEN is not set, cannot notify the user.")
+        return False
+
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    body = urllib.parse.urlencode({"chat_id": chat_id, "text": text}).encode()
+
+    try:
+        with urllib.request.urlopen(url, data=body, timeout=10) as reply:
+            return reply.status == 200
+    except (urllib.error.URLError, TimeoutError) as e:
+        # Log only the error type: the URL in the message contains the bot token
+        print(f"ERROR: Telegram notification failed: {type(e).__name__}")
+        return False
+
+
+def notify_payment_received(order: dict) -> None:
+    user_id = order.get("user_id")
+    if not user_id:
+        print(f"WARNING: Order {order.get('order_id')} has no user_id, cannot notify.")
+        return
+
+    text = (
+        f"Payment received for order {order['order_id']} "
+        f"(amount: {order.get('price')}). Thank you! Your order is confirmed."
+    )
+    sent = send_telegram_message(user_id, text)
+    if not sent:
+        print(f"WARNING: Could not notify user for order {order['order_id']}.")
 
 
 @app.route("/razorpay/webhook", methods=["POST"])
@@ -68,12 +104,18 @@ def razorpay_webhook():
 
         print("Order ID:", order_id)
         
-        # Update database
-        orders.update_one(
-            {"order_id": order_id},
+        # Only match unpaid orders, so a repeated event does not notify twice.
+        # Returns the order as it was before the update, or None.
+        order = orders.find_one_and_update(
+            {"order_id": order_id, "payment_status": 0},
             {"$set": {"payment_status": 1}}
         )
+        if order is None:
+            print("WARNING: Order not found or already paid, nothing updated.")
+            return "ok", 200
+
         print("Database updated successfully.")
+        notify_payment_received(order)
 
     return "ok", 200
 
