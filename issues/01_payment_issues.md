@@ -35,9 +35,9 @@ reachable (and it is meant to be, through a tunnel, for Razorpay).
 `update_one(..., upsert=True)` and `$set`, so a collision replaces the address, price and payment
 link of an existing order with no error. The collision chance grows quickly with order count
 (birthday problem: roughly 50% around 300 orders).
-**Fix direction:** longer id (e.g. 8+ hex chars) and `insert_one` (fails on duplicate) with a unique index on `order_id`.
+**Fix direction:** longer id (e.g. 5+ hex chars) and `insert_one` (fails on duplicate) with a unique index on `order_id`.
 
-### 4. Any user can look up any order (no ownership check)
+### 4. Any user can look up any order (no ownership check) [solved]
 `payment_agent.order_details` (`payment_agent.py:13-26`) finds the order by `order_id` only.
 Orders do not store which user created them (the `chat_id` update is commented out at
 `payment_agent.py:105-109`). Because ids are short and guessable (issue 3), a user can enter
@@ -49,7 +49,7 @@ someone else's id and see their price and payment link.
 
 ## High
 
-### 5. Entering a wrong order id crashes the payment graph
+### 5. Entering a wrong order id crashes the payment graph [solved]
 `payment_agent.py:19-20`: when the order is not found, the node returns only a message. The
 `cancel_router` then sends the graph on to `payment_agent`, which does `state["order_id"]`
 (line 71) and `state['price']` -> `KeyError`.
@@ -132,6 +132,13 @@ Mongo write fails, there is a live payment link for an order that does not exist
 webhook would later update nothing (issue 12). The address is also stored as the raw text
 without validation.
 **Fix direction:** save the order first (status 0), then create the link and update the order with it.
+
+### 21. Raw exception text is shown to the user
+`pay_response` (`payment_agent.py`, the `except` block) and `buy_response` (`buy_agent.py:183-187`)
+return `str(e)` in the reply. Exception text can contain internal details (file paths, DB or
+Razorpay error messages).
+**Fix direction:** keep `traceback.print_exc()` for the log, but send the user a generic message
+such as "Sorry, something went wrong. Please try again."
 
 ---
 
