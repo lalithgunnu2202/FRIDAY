@@ -1,60 +1,7 @@
-from langchain.chat_models import init_chat_model
-import os
-from dotenv import load_dotenv
-from pymongo import MongoClient, TEXT
-from pymongo.collection import Collection
-from typing_extensions import Annotated, TypedDict
-from langgraph.graph.message import add_messages
-from datetime import datetime,timezone
-from pydantic import BaseModel, Field
-from langchain_openrouter import ChatOpenRouter
-from enum import Enum
 from buy_agent import buy_response
 from payment_agent import pay_response
 from cancel_agent import is_cancel, start_cancel, finish_cancel
-from dependencies import llm, State,products, short_term_memory, Intent,productQuery, no_trace
-from langsmith import traceable, tracing_context
-
-
-# load_dotenv()
-# os.environ["OPENROUTER_API_KEY"]=os.getenv("CUSTOM_API_KEY")
-
-# llm = ChatOpenRouter(model="nvidia/nemotron-nano-9b-v2:free")
-# print(llm)
-
-# def get_collection(db_name:str,col_name:str)->Collection:
-#     client = MongoClient(os.getenv("MONGO_URI"), serverSelectionTimeoutMS=5000)
-#     db=client[db_name]
-#     collection=db[col_name] #collections are different for different user. i will manage them in my mongodb
-#     return collection
-    
-# class MemoryManager:
-#     def __init__(self, collection):
-#         self.collection = collection
-
-#     def update(self, user_id, **kwargs):
-#         kwargs["updated_at"] = datetime.now(timezone.utc)
-
-#         self.collection.update_one(
-#             {"user_id": user_id},
-#             {"$set": kwargs},
-#             upsert=True
-#         )
-
-#     def get(self, user_id):
-#         return self.collection.find_one({"user_id": user_id})  #should use **state["memory"] while i am willing to update only particular field
-
-# short_term_memory=MemoryManager(get_collection("Spes-AI","short-term-memory"))
-# products=get_collection("Spes-AI","products")
-
-# class State(TypedDict):
-#     messages:Annotated[list,add_messages]
-#     price:  float | None=None
-#     user_id: str|None=None
-#     # memory= dict | None=None
-
-
-
+from dependencies import llm, State,products, short_term_memory, Intent,productQuery
 structured_llm=llm.with_structured_output(productQuery)
 
 def get_products(result: str, state:State):
@@ -94,15 +41,7 @@ def get_products(result: str, state:State):
     else:
         return []
 
-# print(get_products("show products under 130 rupees"))
-
 def final_prods(result:str,state:State):
-    
-    # userid="abc12"
-    # state={
-    #     "messages":[],
-    #     "user_id":"abc12"
-    # }
     prods=get_products(result,state)
     if len(prods)>1:
         reply=[]
@@ -155,9 +94,6 @@ def follow_up(query,state:State):
     else:
         return []
 
-# print(final_prods("show product a5"))
-# sales_agent.py — agent() must check if user is mid-flow
-# @traceable(name="Entry agent")
 def agent(query, user_id: str):
     state = {
         "messages": [],
@@ -190,18 +126,11 @@ def agent(query, user_id: str):
     # Check active flows ONLY if not a payment intent
     # (prevents stale buy_flow from hijacking payment)
     if memory and memory.get("pay_flow_active"):
-        # Let LLM check if they actually want to pay instead
-        # result = structured_llm.invoke(query)
-        # if result.intent == Intent.PAYMENT:
         short_term_memory.update(user_id, pay_flow_active=False)
-            # return pay_response(state)
         return pay_response(state, resume_value=query)
 
     if memory and memory.get("buy_flow_active"):
-        # result = structured_llm.invoke(query)
-        # if result.intent == Intent.BUY_PRODUCT:
         short_term_memory.update(user_id, buy_flow_active=False)
-            # return buy_response(state)
         return buy_response(state, resume_value=query)
 
     result = structured_llm.invoke(query_2)

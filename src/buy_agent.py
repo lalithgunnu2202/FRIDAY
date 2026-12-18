@@ -30,7 +30,6 @@ def approve(state: State):
         "approval_status": approved,
         "messages": [HumanMessage(content=approval)]
     }
-import uuid
 
 @traceable(name="collecting address")
 def take_address(state:State):
@@ -43,7 +42,6 @@ def take_address(state:State):
         "State: Maharashtra\n"
         "Pincode: 400001")
     memory=short_term_memory.get(state.get("user_id"))
-    # short_term_memory.update(state.get("user_id"), buy_flow_active=False, pay_flow_active=False)
     prod_id=memory["prod_id"]
     order_id=reserve_order_id()
     if order_id is None:
@@ -167,7 +165,6 @@ buy_graph = builder.compile(
     checkpointer=make_saver("buy")
 )
 
-# buy_agent.py
 from langgraph.types import Command
 
 @traceable(name="Buy Agent")
@@ -194,11 +191,3 @@ def buy_response(state: State, resume_value: str = None):
     short_term_memory.update(user_id, buy_flow_active=False, pay_flow_active=False)
     messages = result.get("messages", [])
     return [messages[-1].content] if messages else ["Order complete!"]
-# def run(query):
-#     state={
-#             "messages":[],
-#             "price":None,
-#             "user_id":"abcd",
-#             "variants":None
-#         }
-    

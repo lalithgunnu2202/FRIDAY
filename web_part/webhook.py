@@ -8,8 +8,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dotenv import load_dotenv
-# import asyncio
-# from payment_bot import send_confirmation_message
 
 
 load_dotenv()

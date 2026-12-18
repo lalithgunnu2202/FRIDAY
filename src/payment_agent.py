@@ -1,4 +1,4 @@
-from dependencies import State,products, short_term_memory,get_collection, no_trace, make_saver
+from dependencies import State, short_term_memory,get_collection, no_trace, make_saver
 from langgraph.types import interrupt
 import razorpay
 from dotenv import load_dotenv
@@ -127,11 +127,6 @@ def payment_agent(state: State):
         """
         return {"messages": [AIMessage(content=msg3)]}
 
-    # orders=get_collection("Spes-AI","Orders")
-    # orders.update_one(
-    #     {"order_id": order_id},
-    #     {"$set": {"chat_id": state["chat_id"]}}
-    # )
 @traceable(name="Cancelling Order")
 def cancel_order(state:State):
     msg = "Payment process cancelled. Feel free to explore more products!"

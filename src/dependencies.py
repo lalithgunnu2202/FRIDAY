@@ -1,9 +1,8 @@
 from langchain.chat_models import init_chat_model
-from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.mongodb import MongoDBSaver
 import os
 from dotenv import load_dotenv
-from pymongo import MongoClient, TEXT
+from pymongo import MongoClient
 from pymongo.collection import Collection
 from pymongo.errors import DuplicateKeyError
 import uuid
@@ -11,12 +10,9 @@ from typing_extensions import Annotated, TypedDict
 from langgraph.graph.message import add_messages
 from datetime import datetime,timezone
 from pydantic import BaseModel, Field
-from langchain.chat_models import init_chat_model
 from enum import Enum
-from langgraph.types import Command
-from typing import Literal, Optional
-from langgraph.graph.state import StateGraph,START,END
-from langsmith import traceable, tracing_context
+from typing import Optional
+from langsmith import tracing_context
 
 load_dotenv()
 os.environ["OPENROUTER_API_KEY"]=os.getenv("CUSTOM_API_KEY")
@@ -27,11 +23,6 @@ def no_trace(func):
         with tracing_context(enabled=False):
             return func(*args, **kwargs)
     return wrapper
-
-# from sales_agent import agent
-# from buy_agent import buy_agent
-# from payment_agent import payment_agent
-# from support_agent import support_agent
 
 
 llm = init_chat_model(model="openrouter/free", model_provider="openrouter")
