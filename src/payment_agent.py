@@ -107,19 +107,61 @@ def payment_agent(state: State):
     #     {"order_id": order_id},
     #     {"$set": {"chat_id": state["chat_id"]}}
     # )
+@traceable(name="Cancelling Order")
+def cancel_order(state:State):
+    msg = "Payment process cancelled. Feel free to explore more products!"
+    short_term_memory.update(state["user_id"], pay_flow_active=False)
+    return {
+        "messages": [AIMessage(content=msg)]
+    }
+
+@no_trace
+def cancel_router(state: State):
+    if state.get("cancel_status"):
+        return "cancel_order"
+    return "continue"
+
 @no_trace
 def init_state(state: State):
     return {"user_id": state.get("user_id"), "cancel_status":False}
+
 pay_build=StateGraph(State)
 
 pay_build.add_node("init_state", init_state)
 pay_build.add_node("order_details", order_details)
 pay_build.add_node("payment_agent", payment_agent)
+pay_build.add_node("cancel_order", cancel_order)
 
 pay_build.add_edge(START, "init_state")
-pay_build.add_edge("init_state", "order_details")
-pay_build.add_edge("order_details","payment_agent")
-pay_build.add_edge("payment_agent",END)
+
+pay_build.add_conditional_edges(
+    "init_state",
+    cancel_router,
+    {
+        "continue": "order_details",
+        "cancel_order": "cancel_order"
+    }
+)
+
+pay_build.add_conditional_edges(
+    "order_details",
+    cancel_router,
+    {
+        "continue": "payment_agent",
+        "cancel_order": "cancel_order"
+    }
+)
+
+pay_build.add_conditional_edges(
+    "payment_agent",
+    cancel_router,
+    {
+        "continue": END,
+        "cancel_order": "cancel_order"
+    }
+)
+
+pay_build.add_edge("cancel_order", END)
 pay_graph=pay_build.compile(checkpointer=InMemorySaver())
 
 from langgraph.types import Command
