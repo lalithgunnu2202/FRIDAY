@@ -4,6 +4,8 @@ import os
 from dotenv import load_dotenv
 from pymongo import MongoClient, TEXT
 from pymongo.collection import Collection
+from pymongo.errors import DuplicateKeyError
+import uuid
 from typing_extensions import Annotated, TypedDict
 from langgraph.graph.message import add_messages
 from datetime import datetime,timezone
@@ -40,6 +42,24 @@ def get_collection(db_name:str,col_name:str)->Collection:
     db=client[db_name]
     collection=db[col_name] #collections are different for different user. i will manage them in my mongodb
     return collection
+
+@no_trace
+def reserve_order_id(max_tries: int = 3) -> Optional[str]:
+    orders = get_collection("Spes-AI", "Orders")
+
+    # Safe to call every time: Mongo does nothing if the index already exists
+    orders.create_index("order_id", unique=True)
+
+    for _ in range(max_tries):
+        order_id = f"ORD{uuid.uuid4().hex[:5].upper()}"
+        try:
+            orders.insert_one({"order_id": order_id, "payment_status": 0})
+        except DuplicateKeyError:
+            # Id already used by another order, try a new one
+            continue
+        return order_id
+
+    return None
 
 class MemoryManager:
     def __init__(self, collection):

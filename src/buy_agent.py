@@ -1,4 +1,4 @@
-from dependencies import State,products, short_term_memory, no_trace
+from dependencies import State,products, short_term_memory, no_trace, reserve_order_id
 from langgraph.types import interrupt
 from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.memory import InMemorySaver
@@ -46,7 +46,11 @@ def take_address(state:State):
     memory=short_term_memory.get(state.get("user_id"))
     # short_term_memory.update(state.get("user_id"), buy_flow_active=False, pay_flow_active=False)
     prod_id=memory["prod_id"]
-    order_id=f"ORD{str(uuid.uuid4())[:4].upper()}"
+    order_id=reserve_order_id()
+    if order_id is None:
+        msg="Sorry, we could not create your order right now. Please try again."
+        return {"messages":[AIMessage(content=msg)]}
+
     payment = create_payment_link(
         order_id=order_id,
         amount=state["price"],
@@ -62,8 +66,7 @@ def take_address(state:State):
             "payment_status":0,
             "payment_link_id": payment["payment_link_id"],
             "payment_url": payment["payment_url"]
-        }},
-        upsert=True
+        }}
     )
     short_term_memory.update(state.get("user_id"),**{"price":state["price"]})
     msg=f"""These are your order details.\nOrder ID: {order_id}\nPrice:{state['price']}\nAddress:{address}\nWe have successfully saved your Address for this order.\n\nFinish the payment process by writing "I want to pay" to confirm the order."""
