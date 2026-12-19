@@ -44,16 +44,21 @@ def get_products(result: str, state:State):
 def final_prods(result:str,state:State):
     prods=get_products(result,state)
     if len(prods)>1:
-        reply=[]
-        for prod in prods:
+        # Several matches: the customer must pick one by product id
+        short_term_memory.update(state.get("user_id"),**{"prod_id":None})
+        replies=[]
+        for prod in prods[:3]:
             title=prod["title"]
             desc=prod["body_html"]
             price=prod["price"]
             prod_id=prod["prod_id"]
+            img_link=prod.get("image_src")
             msg=f"name: {title} \ndescription: {desc} \nprice: {price} product id: {prod_id} \nUse product id to choose product"
-            reply.append(msg)
-        reply2="\n\n".join(reply)
-        return [reply2]
+            if img_link:
+                replies.append([msg,img_link])
+            else:
+                replies.append([msg])
+        return replies
     elif len(prods)==1:
         prod=prods[0]
         title=prod["title"]
@@ -93,6 +98,22 @@ def follow_up(query,state:State):
         return [response.content]
     else:
         return []
+
+def start_buy(result, state: State, memory: dict) -> list:
+    user_id = state.get("user_id")
+
+    if result.product_id:
+        prod = products.find_one({"prod_id": result.product_id}, {"_id": 0})
+        if prod is None:
+            return [f"Product id {result.product_id} does not exist. Please check the id and try again."]
+        short_term_memory.update(user_id, **{"prod_id": result.product_id})
+        return buy_response(state)
+
+    # After a list of products no product is chosen yet
+    if not memory.get("prod_id"):
+        return ["Please send the product id of the product you want to buy."]
+
+    return buy_response(state)
 
 def agent(query, user_id: str):
     state = {
@@ -138,7 +159,7 @@ def agent(query, user_id: str):
     if result.intent == Intent.BROWSE_PRODUCTS:
         return final_prods(result, state)
     if result.intent == Intent.BUY_PRODUCT:
-        return buy_response(state)
+        return start_buy(result, state, memory)
     if result.intent == Intent.FOLLOW_UP_QUESTIONS:
         return follow_up(query, state)
     if result.intent == Intent.PAYMENT:

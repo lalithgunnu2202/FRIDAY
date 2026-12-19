@@ -39,6 +39,13 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 
+async def send_reply(update: Update, reply: list):
+    """Send one reply: [text] or [text, image_url]."""
+    if len(reply) == 2:
+        await update.message.reply_photo(photo=reply[1], caption=reply[0])
+    elif len(reply) == 1:
+        await update.message.reply_text(reply[0])
+
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE, text=None):
     user_text = text or update.message.text
     user_ph_no = update.effective_user.id
@@ -49,14 +56,14 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE, tex
         response = agent(user_text,str(user_ph_no))
         print(response)
 
-        if len(response)==2:    
-            await update.message.reply_photo(
-                photo=response[1],
-                caption=response[0]
-            )
-        elif len(response)==1:
-            print(response[0])
-            await update.message.reply_text(response[0])
+        # A list of replies (one per product) is sent as separate messages
+        if len(response) > 0 and isinstance(response[0], list):
+            replies = response
+        else:
+            replies = [response]
+
+        for reply in replies:
+            await send_reply(update, reply)
 
     except Exception as e:
         error_msg = f"❌ Error: {str(e)[:100]}..."
@@ -83,7 +90,16 @@ def main():
         return
     
     # Create Application
-    application = Application.builder().token(token).build()
+    # Photo sends by URL can take longer than the 5s default while Telegram fetches the image
+    application = (
+        Application.builder()
+        .token(token)
+        .read_timeout(30)
+        .write_timeout(30)
+        .connect_timeout(30)
+        .pool_timeout(30)
+        .build()
+    )
     
     # Add command handlers
     application.add_handler(CommandHandler("start", start))
