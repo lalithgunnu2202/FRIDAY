@@ -1,7 +1,7 @@
 from buy_agent import buy_response
 from payment_agent import pay_response
 from cancel_agent import is_cancel, start_cancel, finish_cancel
-from orders_agent import start_orders_view, finish_orders_view
+from orders_agent import start_orders_view, finish_orders_view, start_paid_orders_view
 from dependencies import llm, State,products, short_term_memory, Intent,productQuery
 structured_llm=llm.with_structured_output(productQuery)
 
@@ -177,4 +177,6 @@ def agent(query, user_id: str):
         return pay_response(state)
     if result.intent == Intent.UNPAID_ORDERS:
         return start_orders_view(user_id)
+    if result.intent == Intent.PAID_ORDERS:
+        return start_paid_orders_view(user_id)
     return ["I am having trouble understanding that. Could you rephrase?"]

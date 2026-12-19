@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from dependencies import short_term_memory, get_collection, list_unpaid_orders, describe_order, pick_choice, products
+from dependencies import short_term_memory, get_collection, list_unpaid_orders, list_paid_orders, describe_order, pick_choice, products
 from payment_agent import pay_response, link_has_expired, format_expiry
 
 QUIT_WORDS = ["back", "quit", "exit", "no"]
@@ -14,6 +14,7 @@ def clear_orders_view(user_id: str) -> None:
         orders_flow_active=False,
         orders_options=[],
         orders_selected=None,
+        orders_mode=None,
     )
 
 
@@ -89,6 +90,9 @@ def finish_orders_view(user_id: str, reply: str, memory: dict, state: dict) -> O
         clear_orders_view(user_id)
         return None
 
+    if memory.get("orders_mode") == "paid":
+        return finish_paid_orders_view(user_id, reply, memory)
+
     cleaned = reply.lower().strip()
     if cleaned in QUIT_WORDS:
         clear_orders_view(user_id)
@@ -113,4 +117,71 @@ def finish_orders_view(user_id: str, reply: str, memory: dict, state: dict) -> O
         return ["Order not found. Please check your Order ID."]
 
     short_term_memory.update(user_id, orders_selected=choice)
+    return [details]
+
+
+def start_paid_orders_view(user_id: str) -> list:
+    paid_orders = list_paid_orders(user_id)
+    if not paid_orders:
+        return ["You have no placed orders yet."]
+
+    options = [order["order_id"] for order in paid_orders]
+    lines = [f"{number}. {describe_order(order)}" for number, order in enumerate(paid_orders, start=1)]
+    menu = "\n".join(lines)
+    msg = (
+        f"Your placed orders:\n{menu}\n\n"
+        'Reply with the number or the order id to see details. Reply "back" to close.'
+    )
+
+    short_term_memory.update(
+        user_id,
+        orders_flow_active=True,
+        orders_mode="paid",
+        orders_options=options,
+        orders_selected=None,
+        orders_started_at=datetime.now(timezone.utc),
+    )
+    return [msg]
+
+
+def show_paid_order_details(user_id: str, order_id: str) -> Optional[str]:
+    orders = get_collection("Spes-AI", "Orders")
+    order = orders.find_one({"order_id": order_id, "user_id": user_id}, {"_id": 0})
+
+    # Same reply for missing, not-owned and unpaid orders so ids cannot be probed
+    if order is None:
+        return None
+    if order.get("payment_status") != 1:
+        return None
+
+    prod = products.find_one({"prod_id": order.get("prod_id")}, {"_id": 0, "title": 1})
+    title = prod.get("title", "Product") if prod else "Product"
+
+    return (
+        f"Order ID: {order_id}\n"
+        f"Product: {title}\n"
+        f"Price: Rs {order.get('price')}\n"
+        f"Shipping address: {order.get('address')}\n\n"
+        "Your order is confirmed.\n\n"
+        'Reply with another number or order id to see more, or "back" to close.'
+    )
+
+
+def finish_paid_orders_view(user_id: str, reply: str, memory: dict) -> Optional[list]:
+    """Returns the reply to send, or None when the message is not an answer to the view."""
+    cleaned = reply.lower().strip()
+    if cleaned in QUIT_WORDS:
+        clear_orders_view(user_id)
+        return ["Okay, closed your orders."]
+
+    choice = pick_choice(reply, memory.get("orders_options", []))
+    if choice is None:
+        clear_orders_view(user_id)
+        return None
+
+    details = show_paid_order_details(user_id, choice)
+    if details is None:
+        clear_orders_view(user_id)
+        return ["Order not found. Please check your Order ID."]
+
     return [details]

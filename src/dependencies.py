@@ -78,6 +78,14 @@ def list_unpaid_orders(user_id: str) -> list:
     return unpaid
 
 @no_trace
+def list_paid_orders(user_id: str) -> list:
+    orders = get_collection("Spes-AI", "Orders")
+    query = {"user_id": user_id, "payment_status": 1}
+    # Newest first, so recent purchases are at the top of the menu
+    paid = list(orders.find(query, {"_id": 0}).sort("_id", -1))
+    return paid
+
+@no_trace
 def get_last_address(user_id: str) -> Optional[str]:
     orders = get_collection("Spes-AI", "Orders")
     # Any order counts, including cancelled ones. Bare reserved ids have no user_id, so they never match
@@ -113,6 +121,7 @@ class Intent(str, Enum):
     BUY_PRODUCT="buy_product"
     PAYMENT="payment"
     UNPAID_ORDERS="unpaid_orders"
+    PAID_ORDERS="paid_orders"
 
 class productQuery(BaseModel):
     product_type: str | None=None
@@ -129,6 +138,7 @@ class productQuery(BaseModel):
         buy_product: user wants to buy the product.
         payment: if user wants to pay. if they want to make the payment
         unpaid_orders: user wants to see, list or check their unpaid or pending orders
+        paid_orders: user wants to see their placed, paid, confirmed or past orders
         """
     )
 
