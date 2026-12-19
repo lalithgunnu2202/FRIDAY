@@ -146,6 +146,7 @@ class State(TypedDict, total=False):      # ← add total=False
     address: Optional[str]
     address_choice: Optional[str]
     address_confirm: Optional[str]
+    stop_reason: Optional[str]
 
 
 @no_trace

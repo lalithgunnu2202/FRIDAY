@@ -41,6 +41,11 @@ def get_products(result: str, state:State):
     else:
         return []
 
+def availability_text(prod: dict) -> str:
+    if prod.get("stock_available", 0) > 0:
+        return "Available"
+    return "Unavailable"
+
 def final_prods(result:str,state:State):
     prods=get_products(result,state)
     if len(prods)>1:
@@ -53,7 +58,7 @@ def final_prods(result:str,state:State):
             price=prod["price"]
             prod_id=prod["prod_id"]
             img_link=prod.get("image_src")
-            msg=f"name: {title} \ndescription: {desc} \nprice: {price} product id: {prod_id} \nUse product id to choose product"
+            msg=f"name: {title} \ndescription: {desc} \nprice: {price} \navailability: {availability_text(prod)} \nproduct id: {prod_id} \nUse product id to choose product"
             if img_link:
                 replies.append([msg,img_link])
             else:
@@ -67,7 +72,7 @@ def final_prods(result:str,state:State):
         img_link=prod["image_src"]
         prod_id=prod["prod_id"]
         short_term_memory.update(state.get("user_id"),**{"prod_id":prod_id})
-        msg=f"name: {title} \ndescription: {desc} \nprice: {price} product id: {prod_id}"
+        msg=f"name: {title} \ndescription: {desc} \nprice: {price} \navailability: {availability_text(prod)} \nproduct id: {prod_id}"
         return [msg,img_link]
     else:
         return ["No product found"]

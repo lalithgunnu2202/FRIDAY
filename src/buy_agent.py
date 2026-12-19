@@ -10,12 +10,16 @@ def approve(state: State):
     memory = short_term_memory.get(user_id)
 
     if not memory or not memory.get("prod_id"):
-        return {"messages": [AIMessage(content="Session expired. Please select a product again.")],
+        return {"stop_reason": "Session expired. Please select a product again.",
                 "user_id": user_id, "approval_status": False}
 
     prod = products.find_one({"prod_id": memory["prod_id"]}, {"_id": 0})
     if not prod:
-        return {"messages": [AIMessage(content="Product no longer available.")],
+        return {"stop_reason": "Product no longer available.",
+                "user_id": user_id, "approval_status": False}
+
+    if prod.get("stock_available", 0) <= 0:
+        return {"stop_reason": "Sorry, this product is out of stock.",
                 "user_id": user_id, "approval_status": False}
 
     price = prod.get("price")
@@ -106,6 +110,13 @@ def create_order(state:State):
 
     memory=short_term_memory.get(state.get("user_id"))
     prod_id=memory["prod_id"]
+
+    # Stock may have run out while the customer was typing the address
+    prod=products.find_one({"prod_id": prod_id}, {"stock_available": 1})
+    if prod is None or prod.get("stock_available", 0) <= 0:
+        msg="Sorry, this product just went out of stock."
+        return {"messages":[AIMessage(content=msg)]}
+
     order_id=reserve_order_id()
     if order_id is None:
         msg="Sorry, we could not create your order right now. Please try again."
@@ -139,6 +150,15 @@ def cancel_order(state:State):
         "messages":[AIMessage(content=msg)]
     }
 
+@traceable(name="Stopping Order")
+def stop_buy(state: State):
+    # The customer did not cancel, so show the real reason instead of the cancel text
+    msg=state.get("stop_reason")
+    short_term_memory.update(state["user_id"], buy_flow_active=False)
+    return {
+        "messages":[AIMessage(content=msg)]
+    }
+
 @no_trace
 def cancel_router(state: State):
     if state["cancel_status"]:
@@ -159,6 +179,7 @@ def init_state(state: State):
     return {
         "user_id": user_id,
         "cancel_status": False,
+        "stop_reason": None,
         "address": None,
         "address_choice": None,
         "address_confirm": None
@@ -175,6 +196,7 @@ builder.add_node("enter_address", enter_address)
 builder.add_node("confirm_address", confirm_address)
 builder.add_node("create_order", create_order)
 builder.add_node("cancel_order", cancel_order)
+builder.add_node("stop_buy", stop_buy)
 
 
 # START
@@ -197,6 +219,9 @@ def buy_router(state: State):
     if state.get("approval_status"):
         return "choose_address"
 
+    if state.get("stop_reason"):
+        return "stop_buy"
+
     return "cancel_order"
 
 
@@ -205,6 +230,7 @@ builder.add_conditional_edges(
     buy_router,
     {
         "choose_address": "choose_address",
+        "stop_buy": "stop_buy",
         "cancel_order": "cancel_order"
     }
 )
@@ -269,6 +295,7 @@ builder.add_conditional_edges(
 
 # Cancellation terminates the graph
 builder.add_edge("cancel_order", END)
+builder.add_edge("stop_buy", END)
 
 
 buy_graph = builder.compile(
