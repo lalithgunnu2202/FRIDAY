@@ -122,23 +122,37 @@ class Intent(str, Enum):
     PAYMENT="payment"
     UNPAID_ORDERS="unpaid_orders"
     PAID_ORDERS="paid_orders"
+    OTHER="other"
 
 class productQuery(BaseModel):
-    product_type: str | None=None
-    color: str | None=None
-    max_price: float| None=None
-    product_id: str | None=None
-    intent: Intent | None = Field(
+    product_type: str | None=Field(
         default=None,
+        description="Kind of product the user is searching for, like 'shoes'. Only for get_products."
+    )
+    color: str | None=Field(
+        default=None,
+        description="Color the user asked for. Leave empty if not mentioned."
+    )
+    max_price: float | None=Field(
+        default=None,
+        description="Maximum price the user mentioned. Leave empty if not mentioned."
+    )
+    product_id: str | None=Field(
+        default=None,
+        description="Only fill this if the user typed a product id in the current query. Never copy it from the previous product id."
+    )
+    intent: Intent = Field(
         description="""
-        User intent classification:
-        strictly classify them to one of the following intents. dont leave it none
-        get_products: User wants product recommendations or product search or show <type>.
-        follow_up: User is asking a question regarding previous product. either by mentioning it or without mentioning it
-        buy_product: user wants to buy the product.
-        payment: if user wants to pay. if they want to make the payment
-        unpaid_orders: user wants to see, list or check their unpaid or pending orders
-        paid_orders: user wants to see their placed, paid, confirmed or past orders
+        Classify the current query into exactly one intent:
+        get_products: user wants to search, browse or see products. Example: "show me shoes under 2000".
+        follow_up: user asks a question about the previous product (price, size, material, stock). Example: "is it available in black?"
+        buy_product: user wants to buy or order a product. Example: "I want to buy this", "buy c5".
+        payment: user wants to pay for an order now. Example: "I want to pay", "send payment link".
+        unpaid_orders: user wants to see or list orders that are unpaid or pending. Example: "show my pending orders".
+        paid_orders: user wants to see orders that are already paid or confirmed. Example: "show my paid orders".
+        other: greetings, order tracking, returns, policy questions, or anything not covered above. Example: "hi", "where is my order?".
+        Tie-breaks: "pay" wins over the order lists. "Show/list my orders" with no paid or unpaid word is other.
+        Use follow_up only for questions about a product, never for general questions.
         """
     )
 

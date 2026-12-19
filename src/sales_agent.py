@@ -98,12 +98,29 @@ def follow_up(query,state:State):
 
             {query}
 
-            Answer only using the product information. and write a ctr message to convert them to buyers. try to answer the users with as short as possible.
+            Answer only using the product information above. If it does not cover the question, say you don't have that information.
+            Keep the answer as short as possible and end with a one-line call to action to buy.
             """
         response=llm.invoke(prompt)
         return [response.content]
     else:
         return []
+
+def answer_other(query: str) -> list:
+    prompt = f"""
+        You are a shopping assistant bot. You can show products, answer questions about a product,
+        place orders, take payments and list paid or unpaid orders. You cannot track shipments or handle returns.
+
+        User message:
+
+        {query}
+
+        Reply with the fewest words possible.
+        If the message is a greeting, reply in at most 4 words.
+        Do not make up facts. If you cannot help, say so briefly and mention what you can do.
+        """
+    response = llm.invoke(prompt)
+    return [response.content]
 
 def start_buy(result, state: State, memory: dict) -> list:
     user_id = state.get("user_id")
@@ -154,7 +171,7 @@ def agent(query, user_id: str):
         if orders_reply is not None:
             return orders_reply
 
-    query_2=f"""this is previous product id {memory.get("prod_id")}\nthis is current query:{query}\nfor any query answer in the specified format only."""
+    query_2=f"""Previous product id (context only, do not copy it into product_id): {memory.get("prod_id")}\nCurrent query: {query}"""
     # Check active flows ONLY if not a payment intent
     # (prevents stale buy_flow from hijacking payment)
     if memory and memory.get("pay_flow_active"):
@@ -179,4 +196,6 @@ def agent(query, user_id: str):
         return start_orders_view(user_id)
     if result.intent == Intent.PAID_ORDERS:
         return start_paid_orders_view(user_id)
+    if result.intent == Intent.OTHER:
+        return answer_other(query)
     return ["I am having trouble understanding that. Could you rephrase?"]
