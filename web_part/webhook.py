@@ -14,9 +14,13 @@ load_dotenv()
 app = Flask(__name__)
 
 import json
+
+# One client for the whole process: it keeps its own connection pool
+mongo_client = MongoClient(os.getenv("MONGO_URI"), serverSelectionTimeoutMS=5000)
+
+
 def get_collection(db_name:str,col_name:str)->Collection:
-    client = MongoClient(os.getenv("MONGO_URI"), serverSelectionTimeoutMS=5000)
-    db=client[db_name]
+    db=mongo_client[db_name]
     collection=db[col_name] #collections are different for different user. i will manage them in my mongodb
     return collection
 
@@ -91,10 +95,7 @@ def razorpay_webhook():
     orders = get_collection("Spes-AI", "Orders")
     payload = json.loads(raw_body)
 
-    # 1. Print the entire JSON payload so you can see its exact structure
-    print("--- NEW WEBHOOK RECEIVED ---")
-    print(json.dumps(payload, indent=2))
-
+    # Log only the event type: the payload holds contact, email and card/UPI details
     event = payload.get("event")
     print("EVENT TYPE:", event)
 

@@ -49,7 +49,6 @@ def order_details(state: State):
     orders_collection = get_collection("Spes-AI", "Orders")
     order = orders_collection.find_one({"order_id": order_id}, {"_id": 0})
 
-    # Bug 3 fix also applied here ↓
     # Same message for missing and not-owned orders so users cannot probe which ids exist
     not_found = {
         "messages": [AIMessage(content="Order not found. Please check your Order ID.")],
@@ -297,7 +296,7 @@ def pay_response(state: State, resume_value: str = None):
     except Exception as e:
         traceback.print_exc()
         short_term_memory.update(user_id, pay_flow_active=False)
-        return [f"Sorry, an error occurred processing your payment request: {str(e)}"]
+        return ["Sorry, something went wrong. Please try again."]
 
     if "__interrupt__" in result:
         short_term_memory.update(user_id, pay_flow_active=True)  # still in progress

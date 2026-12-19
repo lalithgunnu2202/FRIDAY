@@ -107,33 +107,33 @@ order's price, and ignores whether `update_one` matched anything (`matched_count
 still returns 200, so Razorpay will not retry and the confirmation is lost without a trace.
 **Fix direction:** compare amounts, log/return an error status when no order matched.
 
-### 13. Only `payment.captured` is handled; failures and expiry are invisible
+### 13. Only `payment.captured` is handled; failures and expiry are invisible [partially solved]
 `payment_status` is just 0 or 1. No handling of `payment.failed`, `payment_link.expired`,
 `payment_link.cancelled`, or refunds. Also, if the Razorpay account is set to manual capture,
 `payment.captured` never fires. Links have no `expire_by`, so an old link stays payable
 forever even if the price or product changes.
 **Fix direction:** add a status field with named values and an `expire_by` on the link.
 
-### 14. Wrong order-id format shown to the user
+### 14. Wrong order-id format shown to the user [solved]
 `payment_agent.py:13` asks for `ORD-XXXXXX`, but ids are `ORDXXXX` (no dash, 4 chars). Users
 who copy the hint's format will get "Order not found". The order id is also not remembered
 after `take_address`, so the user must copy it back by hand.
 **Fix direction:** fix the prompt text; save `order_id` in short-term memory in `take_address` and skip the prompt when it exists.
 
-### 15. Payment depends on the LLM guessing the right intent
+### 15. Payment depends on the LLM guessing the right intent [not needed]
 After the address step the bot says to type "I want to pay" (`buy_agent.py:69`). That text
 goes through `structured_llm.invoke` in `sales_agent.py:197`. If the LLM labels it differently
 (browse, follow-up), the user never reaches payment. The link was already created, so the bot could simply show it.
 **Fix direction:** return the payment link directly in the `take_address` reply, or add a button.
 
-### 16. Payment link is created before the order is saved
+### 16. Payment link is created before the order is saved [solved]
 `buy_agent.py:50-67`: the Razorpay link is created first, then the order is written. If the
 Mongo write fails, there is a live payment link for an order that does not exist, and the
 webhook would later update nothing (issue 12). The address is also stored as the raw text
 without validation.
 **Fix direction:** save the order first (status 0), then create the link and update the order with it.
 
-### 21. Raw exception text is shown to the user
+### 21. Raw exception text is shown to the user [solved]
 `pay_response` (`payment_agent.py`, the `except` block) and `buy_response` (`buy_agent.py:183-187`)
 return `str(e)` in the reply. Exception text can contain internal details (file paths, DB or
 Razorpay error messages).
@@ -151,14 +151,14 @@ after the first reply. They are set back to `True` on the next interrupt, but if
 fails in between the user falls out of the flow with no message. Clearing flags in three
 places makes the state hard to follow.
 
-### 18. Webhook logs the full payload
+### 18. Webhook logs the full payload [solved]
 `webhook.py:26` prints the whole Razorpay payload (contact, email, card/UPI details Razorpay
 includes). That ends up in logs. Log only event type and order id.
 
-### 19. New Mongo connection on every webhook call
+### 19. New Mongo connection on every webhook call [solved]
 `webhook.py:12-16` creates a `MongoClient` per request. Create it once at module level.
 
-### 20. Stray text in code
+### 20. Stray text in code [solved]
 `payment_agent.py:18` has a comment "Bug 3 fix also applied here" and `:25` has "← fetch from DB". These describe the chat/fix, not the code (against your comment rules). Several blocks of commented-out code remain in `payment_agent.py` and `buy_agent.py`.
 
 ---

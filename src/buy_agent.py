@@ -174,7 +174,7 @@ def buy_response(state: State, resume_value: str = None):
         import traceback
         traceback.print_exc()
         short_term_memory.update(user_id, buy_flow_active=False)
-        return [f"Sorry, an error occurred processing your request: {str(e)}"]
+        return ["Sorry, something went wrong. Please try again."]
 
     if "__interrupt__" in result:
         short_term_memory.update(user_id, buy_flow_active=True)  # still in progress
