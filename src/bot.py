@@ -66,14 +66,9 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE, tex
             await send_reply(update, reply)
 
     except Exception as e:
-        error_msg = f"❌ Error: {str(e)[:100]}..."
-        # More specific error messages
-        print(str(e))
-        if "rate limit" in str(e).lower() or "429" in str(e):
-            error_msg = "⚠️ Rate limit exceeded. Free models allow ~2 requests per minute. Please wait a moment."
-        elif "404" in str(e):
-            error_msg = "❌ Model not found. The AI model might be unavailable. Try changing the model in code."
-        
+        # Details stay in the server log; the customer only sees a generic message
+        print(f"Error while handling message: {e}")
+        error_msg = "Something went wrong. Please try again with a different request."
         await update.message.reply_text(error_msg)
 
 async def error_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
