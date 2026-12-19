@@ -112,6 +112,7 @@ class Intent(str, Enum):
     FOLLOW_UP_QUESTIONS="follow_up"
     BUY_PRODUCT="buy_product"
     PAYMENT="payment"
+    UNPAID_ORDERS="unpaid_orders"
 
 class productQuery(BaseModel):
     product_type: str | None=None
@@ -127,6 +128,7 @@ class productQuery(BaseModel):
         follow_up: User is asking a question regarding previous product. either by mentioning it or without mentioning it
         buy_product: user wants to buy the product.
         payment: if user wants to pay. if they want to make the payment
+        unpaid_orders: user wants to see, list or check their unpaid or pending orders
         """
     )
 
@@ -140,6 +142,7 @@ class State(TypedDict, total=False):      # ← add total=False
     variants: Optional[dict]
     approval_status: bool
     order_id: Optional[str]
+    chosen_order_id: Optional[str]
     payment_url: Optional[str]
     expires_at: Optional[int]
     cancel_status:bool

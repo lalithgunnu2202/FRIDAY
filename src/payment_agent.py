@@ -1,4 +1,4 @@
-from dependencies import State, short_term_memory, get_collection, no_trace, make_saver, list_unpaid_orders, describe_order, pick_choice
+from dependencies import State, short_term_memory, get_collection, no_trace, make_saver, list_unpaid_orders, describe_order, pick_choice, products
 from langgraph.types import interrupt
 import razorpay
 from dotenv import load_dotenv
@@ -26,16 +26,11 @@ def order_details(state: State):
             "payment_url": None,
         }
 
-    order_ids = [order["order_id"] for order in unpaid_orders]
-    lines = [f"{number}. {describe_order(order)}" for number, order in enumerate(unpaid_orders, start=1)]
-    menu = "\n".join(lines)
-    reply = interrupt(
-        f"Which order do you want to pay for?\n{menu}\n\n"
-        "Reply with the number or the order id."
-    )
-    short_term_memory.update(user_id, buy_flow_active=False, pay_flow_active=False)
+    # The unpaid orders view already picked an order, so skip the menu
+    order_id = state.get("chosen_order_id")
+    if order_id is None:
+        order_id = ask_which_order(user_id, unpaid_orders)
 
-    order_id = pick_choice(reply, order_ids)
     if order_id is None:
         return {
             "messages": [AIMessage(content=(
@@ -77,6 +72,18 @@ def order_details(state: State):
             "payment_url": None,
         }
 
+    # Stock is only reduced after payment, so it can run out while the order waits unpaid
+    prod = products.find_one({"prod_id": order.get("prod_id")}, {"stock_available": 1})
+    if prod is None or prod.get("stock_available", 0) <= 0:
+        return {
+            "messages": [AIMessage(content=(
+                f"Sorry, the product in order {order_id} is out of stock, so we cannot take payment for it. "
+                'You can cancel this order by saying "cancel".'
+            ))],
+            "order_id": None,
+            "payment_url": None,
+        }
+
     payment_url = order.get("payment_url")
     expires_at = order.get("expires_at")
     if payment_url is None or link_has_expired(order):
@@ -96,6 +103,17 @@ def order_details(state: State):
         "payment_url": payment_url,
         "expires_at": expires_at
     }
+
+def ask_which_order(user_id: str, unpaid_orders: list) -> Optional[str]:
+    order_ids = [order["order_id"] for order in unpaid_orders]
+    lines = [f"{number}. {describe_order(order)}" for number, order in enumerate(unpaid_orders, start=1)]
+    menu = "\n".join(lines)
+    reply = interrupt(
+        f"Which order do you want to pay for?\n{menu}\n\n"
+        "Reply with the number or the order id."
+    )
+    short_term_memory.update(user_id, buy_flow_active=False, pay_flow_active=False)
+    return pick_choice(reply, order_ids)
 
 def link_has_expired(order: dict) -> bool:
     expires_at = order.get("expires_at")
@@ -284,9 +302,12 @@ pay_graph=pay_build.compile(checkpointer=make_saver("pay"))
 from langgraph.types import Command
 
 @traceable(name="Payment Agent called")
-def pay_response(state: State, resume_value: str = None):
+def pay_response(state: State, resume_value: str = None, order_id: str = None):
     config = {"configurable": {"thread_id": state.get("user_id")}}
     user_id = state.get("user_id")
+
+    # Always set it, the checkpoint would otherwise keep the id from the last run
+    state = {**state, "chosen_order_id": order_id}
 
     try:
         if resume_value is not None:

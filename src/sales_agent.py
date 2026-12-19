@@ -1,6 +1,7 @@
 from buy_agent import buy_response
 from payment_agent import pay_response
 from cancel_agent import is_cancel, start_cancel, finish_cancel
+from orders_agent import start_orders_view, finish_orders_view
 from dependencies import llm, State,products, short_term_memory, Intent,productQuery
 structured_llm=llm.with_structured_output(productQuery)
 
@@ -148,6 +149,11 @@ def agent(query, user_id: str):
     if is_cancel(query):
         return start_cancel(user_id)
 
+    if memory.get("orders_flow_active"):
+        orders_reply = finish_orders_view(user_id, query, memory, state)
+        if orders_reply is not None:
+            return orders_reply
+
     query_2=f"""this is previous product id {memory.get("prod_id")}\nthis is current query:{query}\nfor any query answer in the specified format only."""
     # Check active flows ONLY if not a payment intent
     # (prevents stale buy_flow from hijacking payment)
@@ -169,4 +175,6 @@ def agent(query, user_id: str):
         return follow_up(query, state)
     if result.intent == Intent.PAYMENT:
         return pay_response(state)
+    if result.intent == Intent.UNPAID_ORDERS:
+        return start_orders_view(user_id)
     return ["I am having trouble understanding that. Could you rephrase?"]
