@@ -1,4 +1,4 @@
-from dependencies import State,products, short_term_memory, no_trace, reserve_order_id, make_saver
+from dependencies import State,products, short_term_memory, no_trace, reserve_order_id, make_saver, get_last_address
 from langgraph.types import interrupt
 from langgraph.graph import StateGraph, START, END
 from langchain_core.messages import HumanMessage, AIMessage
@@ -30,16 +30,80 @@ def approve(state: State):
         "messages": [HumanMessage(content=approval)]
     }
 
+ADDRESS_FORMAT = (
+    "Enter the address in this format\nName: John Doe\n"
+    "Phone: 9876543210\n"
+    "Address: 123 Main St\n"
+    "City: Mumbai\n"
+    "State: Maharashtra\n"
+    "Pincode: 400001"
+)
+ADDRESS_CHOICES = {
+    "1": "last", "last": "last",
+    "2": "new", "new": "new",
+    "3": "cancel", "cancel": "cancel",
+}
+CONFIRM_CHOICES = {
+    "yes": "yes",
+    "edit": "edit",
+    "cancel": "cancel",
+}
+
+@traceable(name="choosing address")
+def choose_address(state: State):
+    last_address = get_last_address(state.get("user_id"))
+    if last_address is None:
+        return {"address_choice": "new"}
+
+    menu = (
+        f"Where should we deliver?\n\n{last_address}\n\n"
+        "1. Use this last address\n"
+        "2. Add a new address\n"
+        "3. Cancel"
+    )
+    prompt = menu
+    # Ask twice, then give up and cancel, same as the approval step
+    for _ in range(2):
+        reply = interrupt(prompt)
+        choice = ADDRESS_CHOICES.get(reply.lower().strip())
+        if choice == "last":
+            return {"address_choice": "last", "address": last_address}
+        if choice is not None:
+            return {"address_choice": choice}
+        prompt = f"Please reply 1, 2 or 3.\n\n{menu}"
+
+    return {"address_choice": "cancel"}
+
 @traceable(name="collecting address")
-def take_address(state:State):
+def enter_address(state: State):
+    address = interrupt(ADDRESS_FORMAT)
+    return {"address": address}
+
+@traceable(name="confirming address")
+def confirm_address(state: State):
+    address = state.get("address")
+    prompt = (
+        f"Please check your address:\n\n{address}\n\n"
+        'Reply "yes" to place the order, "edit" to enter it again, or "cancel".'
+    )
+    for _ in range(2):
+        reply = interrupt(prompt)
+        choice = CONFIRM_CHOICES.get(reply.lower().strip())
+        if choice is not None:
+            return {"address_confirm": choice}
+        prompt = f'Please reply "yes", "edit" or "cancel".\n\n{address}'
+
+    return {"address_confirm": "cancel"}
+
+@traceable(name="creating order")
+def create_order(state:State):
     from dependencies import get_collection
-    orders=get_collection("Spes-AI","Orders")     
-    address=interrupt("Enter the address in this format\nName: John Doe\n"
-        "Phone: 9876543210\n"
-        "Address: 123 Main St\n"
-        "City: Mumbai\n"
-        "State: Maharashtra\n"
-        "Pincode: 400001")
+    orders=get_collection("Spes-AI","Orders")
+    address=state.get("address")
+    if address is None:
+        msg="Sorry, we could not find your address. Please try again."
+        return {"messages":[AIMessage(content=msg)]}
+
     memory=short_term_memory.get(state.get("user_id"))
     prod_id=memory["prod_id"]
     order_id=reserve_order_id()
@@ -91,9 +155,13 @@ def init_state(state: State):
         variants={}
     )
 
+    # The checkpoint keeps values from the last run, so clear the address fields
     return {
         "user_id": user_id,
-        "cancel_status": False
+        "cancel_status": False,
+        "address": None,
+        "address_choice": None,
+        "address_confirm": None
     }
 
 
@@ -102,7 +170,10 @@ builder = StateGraph(State)
 # Nodes
 builder.add_node("init_state", init_state)
 builder.add_node("approve", approve)
-builder.add_node("take_address", take_address)
+builder.add_node("choose_address", choose_address)
+builder.add_node("enter_address", enter_address)
+builder.add_node("confirm_address", confirm_address)
+builder.add_node("create_order", create_order)
 builder.add_node("cancel_order", cancel_order)
 
 
@@ -124,7 +195,7 @@ builder.add_conditional_edges(
 # approve → either normal flow or cancellation
 def buy_router(state: State):
     if state.get("approval_status"):
-        return "take_address"
+        return "choose_address"
 
     return "cancel_order"
 
@@ -133,15 +204,61 @@ builder.add_conditional_edges(
     "approve",
     buy_router,
     {
-        "take_address": "take_address",
+        "choose_address": "choose_address",
         "cancel_order": "cancel_order"
     }
 )
 
 
-# take_address → cancellation check
+# choose_address → saved address skips typing, new address goes to entry
+@no_trace
+def address_choice_router(state: State):
+    choice = state.get("address_choice")
+    if choice == "last":
+        return "create_order"
+    if choice == "new":
+        return "enter_address"
+    return "cancel_order"
+
+
 builder.add_conditional_edges(
-    "take_address",
+    "choose_address",
+    address_choice_router,
+    {
+        "create_order": "create_order",
+        "enter_address": "enter_address",
+        "cancel_order": "cancel_order"
+    }
+)
+
+builder.add_edge("enter_address", "confirm_address")
+
+
+# confirm_address → order, typed again, or cancel
+@no_trace
+def address_confirm_router(state: State):
+    confirm = state.get("address_confirm")
+    if confirm == "yes":
+        return "create_order"
+    if confirm == "edit":
+        return "enter_address"
+    return "cancel_order"
+
+
+builder.add_conditional_edges(
+    "confirm_address",
+    address_confirm_router,
+    {
+        "create_order": "create_order",
+        "enter_address": "enter_address",
+        "cancel_order": "cancel_order"
+    }
+)
+
+
+# create_order → cancellation check
+builder.add_conditional_edges(
+    "create_order",
     cancel_router,
     {
         "continue": END,

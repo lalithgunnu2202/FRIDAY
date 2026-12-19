@@ -77,6 +77,16 @@ def list_unpaid_orders(user_id: str) -> list:
     unpaid = list(orders.find(query, {"_id": 0}))
     return unpaid
 
+@no_trace
+def get_last_address(user_id: str) -> Optional[str]:
+    orders = get_collection("Spes-AI", "Orders")
+    # Any order counts, including cancelled ones. Bare reserved ids have no user_id, so they never match
+    query = {"user_id": user_id, "address": {"$exists": True}}
+    last_order = orders.find_one(query, sort=[("_id", -1)])
+    if last_order is None:
+        return None
+    return last_order["address"]
+
 ORDER_ID_PATTERN = re.compile(r"ORD[0-9A-F]{5}")
 
 
@@ -133,6 +143,9 @@ class State(TypedDict, total=False):      # ← add total=False
     payment_url: Optional[str]
     expires_at: Optional[int]
     cancel_status:bool
+    address: Optional[str]
+    address_choice: Optional[str]
+    address_confirm: Optional[str]
 
 
 @no_trace
