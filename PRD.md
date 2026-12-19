@@ -19,7 +19,7 @@ F.R.I.D.A.Y. is a multi-brand, AI-powered conversational commerce platform that 
 Instead of requiring customers to navigate websites, browse conventional product catalogs, fill out checkout forms, and visit separate payment pages, F.R.I.D.A.Y. allows them to perform their purchasing activities through conversations.
 
 Customers can:
-- Discover products using natural-language messages.
+- Discover products using natural-language messages (basic search only for now; full support is future scope, see 22.2).
 - Search for products using product codes.
 - View product images, prices, descriptions, and availability.
 - Explore product catalogs through conversational pagination.
@@ -207,6 +207,8 @@ Examples:
 - "Show me product ABC."
 
 F.R.I.D.A.Y. should retrieve relevant products from the brand's product catalog.
+
+Full natural-language search is future scope (see 22.2). The current version keeps the existing partial support: a keyword match on product type and a maximum price. Colour filtering and multi-word queries are not guaranteed to work.
 
 ## 4.3 Product Display
 
@@ -883,7 +885,7 @@ The intended product includes:
 - Super Admin, Brand Admin, and End User roles.
 - Brand-specific instances.
 - Brand-specific product databases.
-- Conversational product discovery.
+- Basic conversational product discovery (keyword and maximum price; full natural-language search is in 22.2).
 - Product-code search.
 - Product images, prices, descriptions, and availability.
 - Three-product initial catalog display and pagination.
@@ -925,6 +927,7 @@ The following have explicitly been deferred:
 - Customer opt-out controls for promotional messages.
 - Improvements to the conversation-reset experience.
 - Payment link expiry.
+- Full natural-language product search (colour filter, multi-word queries, safe handling of special characters). Basic keyword search stays as it is.
 
 ## 22.3 Unanswered Decisions
 

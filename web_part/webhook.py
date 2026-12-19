@@ -82,6 +82,17 @@ def notify_payment_received(order: dict) -> None:
         print(f"WARNING: Could not notify user for order {order['order_id']}.")
 
 
+def reduce_stock(prod_id: str) -> None:
+    products = get_collection("Spes-AI", "products")
+    # The stock filter keeps the count from going below zero
+    result = products.update_one(
+        {"prod_id": prod_id, "stock_available": {"$gt": 0}},
+        {"$inc": {"stock_available": -1, "orders": 1}}
+    )
+    if result.matched_count == 0:
+        print(f"WARNING: No stock left to reduce for product {prod_id}.")
+
+
 @app.route("/razorpay/webhook", methods=["POST"])
 def razorpay_webhook():
     # Must read the raw bytes: the signature is calculated on them exactly as sent
@@ -124,6 +135,7 @@ def razorpay_webhook():
             return "ok", 200
 
         print("Database updated successfully.")
+        reduce_stock(order.get("prod_id"))
         clear_pay_flow(order.get("user_id"))
         notify_payment_received(order)
 
