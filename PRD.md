@@ -928,6 +928,7 @@ The following have explicitly been deferred:
 - Improvements to the conversation-reset experience.
 - Payment link expiry.
 - Full natural-language product search (colour filter, multi-word queries, safe handling of special characters). Basic keyword search stays as it is.
+- Stock reservation at order creation. Today stock is reduced only after payment, so two customers can both pay for the last unit. The second payment is captured but no stock is left; the webhook only prints a warning.
 
 ## 22.3 Unanswered Decisions
 

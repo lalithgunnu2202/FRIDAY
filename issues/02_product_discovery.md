@@ -57,7 +57,7 @@ Current state: not supported. There is no offset, and the last search is not sto
 intent (new value in `Intent` and a line in the `productQuery.intent` description), and use
 `.skip(offset).limit(3)`. Reset the offset on a new search.
 
-### PD-6: Empty results and unavailable products 
+### PD-6: Empty results and unavailable products [done]
 Current state: `final_prods` returns "No product found" for zero results. This is plain and
 gives the customer no next step. A product code that does not exist gets the same message.
 An unavailable product is not handled at all (see PD-3).
@@ -74,12 +74,12 @@ Gaps:
 - The text is passed to `$regex` unescaped, so characters like `(` or `*` can raise a Mongo error.
 **Fix direction:** split into keywords (or use a Mongo text index), apply `color`, use `re.escape`.
 
-### PD-8: Follow-up after a list answers about the wrong product
+### PD-8: Follow-up after a list answers about the wrong product [no]
 `final_prods` with several products does not save `prod_id` to memory, so a follow-up
 question after a list answers about the previous product, not one the customer picked.
 
-### PD-9: Leftover debug code in `get_products`
+### PD-9: Leftover debug code in `get_products` [future]
 `print(result)` and the unused `state` parameter.
 
-### PD-10: `follow_up` can crash on missing `prod_id`
+### PD-10: `follow_up` can crash on missing `prod_id` [future]
 `follow_up` reads `memory["prod_id"]` directly, which raises `KeyError` if it is missing.
