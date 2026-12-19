@@ -5,7 +5,7 @@ from typing import Optional
 import razorpay
 
 from dependencies import short_term_memory, get_collection, list_unpaid_orders, describe_order, pick_choice
-from payment_agent import client
+from payment_agent import client, link_has_expired
 
 CANCEL_WORDS = ["cancel", "stop", "abort", "never mind"]
 BACK_WORDS = ["no", "back", "never mind"]
@@ -119,12 +119,15 @@ def cancel_order_by_id(user_id: str, order_id: str) -> str:
 
     # Cancel the link first. If Razorpay refuses (for example it was just paid),
     # we must not mark the order cancelled.
+    # Orders that never reached the payment step have no link to cancel
+    # An expired link is already dead at Razorpay, and cancelling it would be refused
     link_id = order.get("payment_link_id")
-    try:
-        client.payment_link.cancel(link_id)
-    except (razorpay.errors.BadRequestError, razorpay.errors.ServerError, razorpay.errors.GatewayError) as e:
-        print(f"WARNING: Could not cancel payment link {link_id}: {e}")
-        return "Sorry, we could not cancel that order right now. If you already paid, it will be confirmed shortly. Please try again in a minute."
+    if link_id is not None and not link_has_expired(order):
+        try:
+            client.payment_link.cancel(link_id)
+        except (razorpay.errors.BadRequestError, razorpay.errors.ServerError, razorpay.errors.GatewayError) as e:
+            print(f"WARNING: Could not cancel payment link {link_id}: {e}")
+            return "Sorry, we could not cancel that order right now. If you already paid, it will be confirmed shortly. Please try again in a minute."
 
     # The filter keeps a payment that arrived a moment ago from being overwritten
     result = orders.update_one(

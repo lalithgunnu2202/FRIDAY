@@ -3,10 +3,17 @@ from langgraph.types import interrupt
 import razorpay
 from dotenv import load_dotenv
 import os
+import time
 import traceback
+from datetime import datetime, timedelta, timezone
+from typing import Optional
 from langchain_core.messages import AIMessage
 from langgraph.graph import StateGraph,START,END
 from langsmith import traceable
+
+# Razorpay rejects expire_by less than 15 minutes ahead, so this cannot be lowered
+LINK_EXPIRY_MINUTES = 16
+IST = timezone(timedelta(hours=5, minutes=30))
 
 @traceable(name="order id to pay msg")
 def order_details(state: State):
@@ -71,12 +78,62 @@ def order_details(state: State):
             "payment_url": None,
         }
 
+    payment_url = order.get("payment_url")
+    expires_at = order.get("expires_at")
+    if payment_url is None or link_has_expired(order):
+        payment = make_link_for_order(orders_collection, order)
+        if payment is None:
+            return {
+                "messages": [AIMessage(content="Sorry, we could not create your payment link right now. Please try again.")],
+                "order_id": None,
+                "payment_url": None,
+            }
+        payment_url = payment["payment_url"]
+        expires_at = payment["expires_at"]
+
     return {
         "price": order["price"],
         "order_id": order_id,
-        "payment_url": order.get("payment_url")  # ← fetch from DB
+        "payment_url": payment_url,
+        "expires_at": expires_at
     }
-    
+
+def link_has_expired(order: dict) -> bool:
+    expires_at = order.get("expires_at")
+    # Orders from before expiry was added have no expires_at, keep their link
+    if expires_at is None:
+        return False
+    return expires_at <= time.time()
+
+def format_expiry(expires_at: Optional[int]) -> str:
+    if expires_at is None:
+        return "Not set"
+    expiry_time = datetime.fromtimestamp(expires_at, tz=IST)
+    return expiry_time.strftime("%d %b %Y, %I:%M %p IST")
+
+@no_trace
+def make_link_for_order(orders_collection, order: dict) -> Optional[dict]:
+    try:
+        payment = create_payment_link(
+            order_id=order["order_id"],
+            amount=order["price"],
+            customer_name="Lark-AI",
+            customer_phone=None
+        )
+    except (razorpay.errors.BadRequestError, razorpay.errors.ServerError, razorpay.errors.GatewayError) as e:
+        print(f"WARNING: Could not create payment link for {order['order_id']}: {e}")
+        return None
+
+    orders_collection.update_one(
+        {"order_id": order["order_id"]},
+        {"$set": {
+            "payment_link_id": payment["payment_link_id"],
+            "payment_url": payment["payment_url"],
+            "expires_at": payment["expires_at"]
+        }}
+    )
+    return payment
+
 load_dotenv()
 
 client = razorpay.Client(
@@ -93,10 +150,12 @@ def create_payment_link(
     customer_name: str,
     customer_phone: str
 ):
+    expires_at = int(time.time()) + LINK_EXPIRY_MINUTES * 60
     payment_link = client.payment_link.create({
         "amount": int(round(amount * 100)),   # paise; round, because 19.99 * 100 is 1998.999...
         "currency": "INR",
         "accept_partial": False,
+        "expire_by": expires_at,
         "reference_id": order_id,
         "description": f"Payment for Order {order_id}",
         "notes":{
@@ -115,7 +174,8 @@ def create_payment_link(
 
     return {
         "payment_link_id": payment_link["id"],
-        "payment_url": payment_link["short_url"]
+        "payment_url": payment_link["short_url"],
+        "expires_at": expires_at
     }
 
 @traceable(name="payment link and payment")
@@ -130,6 +190,8 @@ def payment_agent(state: State):
 
     Complete payment:
     {state["payment_url"]}
+
+    This link will expire at {format_expiry(state.get("expires_at"))}.
 
     After payment, your order will be automatically confirmed. Please type "paid" to get details.
     """)

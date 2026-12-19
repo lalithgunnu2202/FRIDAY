@@ -2,7 +2,6 @@ from dependencies import State,products, short_term_memory, no_trace, reserve_or
 from langgraph.types import interrupt
 from langgraph.graph import StateGraph, START, END
 from langchain_core.messages import HumanMessage, AIMessage
-from payment_agent import create_payment_link
 from langsmith import traceable
 
 @traceable(name="Process Order Approval")
@@ -48,13 +47,8 @@ def take_address(state:State):
         msg="Sorry, we could not create your order right now. Please try again."
         return {"messages":[AIMessage(content=msg)]}
 
-    payment = create_payment_link(
-        order_id=order_id,
-        amount=state["price"],
-        customer_name="Lark-AI",
-        customer_phone=None
-    )
-    orders.update_one(
+    # The payment link is created later, in the payment flow
+    result = orders.update_one(
         {"order_id": order_id},
         {"$set": {
             "user_id": state.get("user_id"),
@@ -62,17 +56,16 @@ def take_address(state:State):
             "price":state["price"],
             "prod_id":prod_id,
             "payment_status":0,
-            "cancelled":0,
-            "payment_link_id": payment["payment_link_id"],
-            "payment_url": payment["payment_url"]
+            "cancelled":0
         }}
     )
+    if result.matched_count == 0:
+        msg="Sorry, we could not save your order right now. Please try again."
+        return {"messages":[AIMessage(content=msg)]}
+
     short_term_memory.update(state.get("user_id"),**{"price":state["price"]})
     msg=f"""These are your order details.\nOrder ID: {order_id}\nPrice:{state['price']}\nAddress:{address}\nWe have successfully saved your Address for this order.\n\nFinish the payment process by writing "I want to pay" to confirm the order."""
-    return {
-        "messages":[AIMessage(content=msg)],
-        "payment_url":payment["payment_url"]
-    }
+    return {"messages":[AIMessage(content=msg)]}
 
 @traceable(name="Cancelling Order")
 def cancel_order(state:State):
