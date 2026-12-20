@@ -29,12 +29,42 @@ def no_trace(func):
 llm = init_chat_model(model="openrouter/free", model_provider="openrouter")
 print(llm)
 
+# Holds the merchants collection and the LangGraph checkpoints.
+# Each merchant's own products, orders and memory live in the db_name saved on its row
+PLATFORM_DB = "Spes-AI"
+
+# One client for the whole process: it keeps its own connection pool
+mongo_client = MongoClient(os.getenv("MONGO_URI"), serverSelectionTimeoutMS=5000)
+
 @no_trace
 def get_collection(db_name:str,col_name:str)->Collection:
-    client = MongoClient(os.getenv("MONGO_URI"), serverSelectionTimeoutMS=5000)
-    db=client[db_name]
+    db=mongo_client[db_name]
     collection=db[col_name] #collections are different for different user. i will manage them in my mongodb
     return collection
+
+db_names = {}
+
+def get_db_name(merchant_id: str) -> str:
+    saved_name = db_names.get(merchant_id)
+    if saved_name is not None:
+        return saved_name
+
+    merchants = get_collection(PLATFORM_DB, "merchants")
+    merchant = merchants.find_one({"merchant_id": merchant_id}, {"db_name": 1})
+    if merchant is None or not merchant.get("db_name"):
+        raise ValueError(f"Merchant {merchant_id} has no database set")
+
+    # Kept for the life of the process, so a changed db_name needs a restart
+    db_names[merchant_id] = merchant["db_name"]
+    return merchant["db_name"]
+
+def merchant_collection(merchant_id: str, col_name: str) -> Collection:
+    db_name = get_db_name(merchant_id)
+    return get_collection(db_name, col_name)
+
+def collection_for(user_id: str, col_name: str) -> Collection:
+    merchant_id = get_merchant_id(user_id)
+    return merchant_collection(merchant_id, col_name)
 
 @no_trace
 def make_saver(name: str) -> MongoDBSaver:
@@ -42,15 +72,15 @@ def make_saver(name: str) -> MongoDBSaver:
     client = MongoClient(os.getenv("MONGO_URI"), serverSelectionTimeoutMS=5000)
     saver = MongoDBSaver(
         client,
-        db_name="Spes-AI",
+        db_name=PLATFORM_DB,
         checkpoint_collection_name=f"{name}-checkpoints",
         writes_collection_name=f"{name}-checkpoint-writes",
     )
     return saver
 
 @no_trace
-def reserve_order_id(max_tries: int = 3) -> Optional[str]:
-    orders = get_collection("Spes-AI", "Orders")
+def reserve_order_id(user_id: str, max_tries: int = 3) -> Optional[str]:
+    orders = collection_for(user_id, "Orders")
 
     # Safe to call every time: Mongo does nothing if the index already exists
     orders.create_index("order_id", unique=True)
@@ -68,7 +98,7 @@ def reserve_order_id(max_tries: int = 3) -> Optional[str]:
 
 @no_trace
 def list_unpaid_orders(user_id: str) -> list:
-    orders = get_collection("Spes-AI", "Orders")
+    orders = collection_for(user_id, "Orders")
     query = {
         "user_id": user_id,
         "payment_status": 0,
@@ -79,7 +109,7 @@ def list_unpaid_orders(user_id: str) -> list:
 
 @no_trace
 def list_paid_orders(user_id: str) -> list:
-    orders = get_collection("Spes-AI", "Orders")
+    orders = collection_for(user_id, "Orders")
     query = {"user_id": user_id, "payment_status": 1}
     # Newest first, so recent purchases are at the top of the menu
     paid = list(orders.find(query, {"_id": 0}).sort("_id", -1))
@@ -87,7 +117,7 @@ def list_paid_orders(user_id: str) -> list:
 
 @no_trace
 def get_last_address(user_id: str) -> Optional[str]:
-    orders = get_collection("Spes-AI", "Orders")
+    orders = collection_for(user_id, "Orders")
     # Any order counts, including cancelled ones. Bare reserved ids have no user_id, so they never match
     query = {"user_id": user_id, "address": {"$exists": True}}
     last_order = orders.find_one(query, sort=[("_id", -1)])
@@ -98,21 +128,39 @@ def get_last_address(user_id: str) -> Optional[str]:
 ORDER_ID_PATTERN = re.compile(r"ORD[0-9A-F]{5}")
 
 
+def make_user_id(merchant_id: str, telegram_id: str) -> str:
+    # The same customer on two merchants' bots must not share memory or orders
+    return f"{merchant_id}:{telegram_id}"
+
+
+def split_user_id(user_id: str) -> tuple[str, str]:
+    merchant_id, separator, telegram_id = user_id.partition(":")
+    if separator == "":
+        raise ValueError(f"user_id has no merchant part: {user_id}")
+    return merchant_id, telegram_id
+
+
+def get_merchant_id(user_id: str) -> str:
+    merchant_id, _ = split_user_id(user_id)
+    return merchant_id
+
+
 class MemoryManager:
-    def __init__(self, collection):
-        self.collection = collection
+    def find_collection(self, user_id):
+        # Each merchant keeps its own memory collection
+        return collection_for(user_id, "short-term-memory")
 
     def update(self, user_id, **kwargs):
         kwargs["updated_at"] = datetime.now(timezone.utc)
 
-        self.collection.update_one(
+        self.find_collection(user_id).update_one(
             {"user_id": user_id},
             {"$set": kwargs},
             upsert=True
         )
 
     def get(self, user_id):
-        return self.collection.find_one({"user_id": user_id})  #should use **state["memory"] while i am willing to update only particular field
+        return self.find_collection(user_id).find_one({"user_id": user_id})  #should use **state["memory"] while i am willing to update only particular field
 
 
 class Intent(str, Enum):
@@ -156,8 +204,7 @@ class productQuery(BaseModel):
         """
     )
 
-short_term_memory=MemoryManager(get_collection("Spes-AI","short-term-memory"))
-products=get_collection("Spes-AI","products")
+short_term_memory=MemoryManager()
 
 class State(TypedDict, total=False):      # ← add total=False
     messages: Annotated[list, add_messages]
@@ -178,6 +225,7 @@ class State(TypedDict, total=False):      # ← add total=False
 
 @no_trace
 def describe_order(order: dict) -> str:
+    products = collection_for(order["user_id"], "products")
     prod = products.find_one({"prod_id": order.get("prod_id")}, {"_id": 0, "title": 1})
     title = prod.get("title", "Product") if prod else "Product"
     return f"{order['order_id']} - {title} - Rs {order.get('price')}"

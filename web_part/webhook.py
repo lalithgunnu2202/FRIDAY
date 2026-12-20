@@ -7,6 +7,7 @@ import hashlib
 import urllib.error
 import urllib.parse
 import urllib.request
+from cryptography.fernet import Fernet
 from dotenv import load_dotenv
 
 
@@ -18,6 +19,9 @@ import json
 # One client for the whole process: it keeps its own connection pool
 mongo_client = MongoClient(os.getenv("MONGO_URI"), serverSelectionTimeoutMS=5000)
 
+# Holds the merchants collection, same as PLATFORM_DB in src/dependencies.py
+PLATFORM_DB = "Spes-AI"
+
 
 def get_collection(db_name:str,col_name:str)->Collection:
     db=mongo_client[db_name]
@@ -25,12 +29,16 @@ def get_collection(db_name:str,col_name:str)->Collection:
     return collection
 
 
-def is_valid_signature(raw_body: bytes, signature: str) -> bool:
-    secret = os.getenv("RAZORPAY_WEBHOOK_SECRET")
-    if not secret:
-        print("ERROR: RAZORPAY_WEBHOOK_SECRET is not set.")
-        return False
+def decrypt(token: str) -> str:
+    # Same key as src/merchants.py; copied here because web_part cannot import from src
+    key = os.getenv("MERCHANT_ENCRYPTION_KEY")
+    if not key:
+        raise RuntimeError("MERCHANT_ENCRYPTION_KEY is not set in web_part/.env")
+    text = Fernet(key.encode()).decrypt(token.encode())
+    return text.decode()
 
+
+def is_valid_signature(raw_body: bytes, signature: str, secret: str) -> bool:
     if not signature:
         return False
 
@@ -39,12 +47,7 @@ def is_valid_signature(raw_body: bytes, signature: str) -> bool:
     return hmac.compare_digest(expected, signature)
 
 
-def send_telegram_message(chat_id: str, text: str) -> bool:
-    token = os.getenv("TELEGRAM_BOT_TOKEN")
-    if not token:
-        print("ERROR: TELEGRAM_BOT_TOKEN is not set, cannot notify the user.")
-        return False
-
+def send_telegram_message(token: str, chat_id: str, text: str) -> bool:
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     body = urllib.parse.urlencode({"chat_id": chat_id, "text": text}).encode()
 
@@ -57,33 +60,33 @@ def send_telegram_message(chat_id: str, text: str) -> bool:
         return False
 
 
-def clear_pay_flow(user_id: str) -> None:
+def clear_pay_flow(db_name: str, user_id: str) -> None:
     # The bot keeps waiting for "paid" after the webhook confirms payment,
     # so the user's next message would be taken as that reply
     if not user_id:
         return
 
-    memory = get_collection("Spes-AI", "short-term-memory")
+    memory = get_collection(db_name, "short-term-memory")
     memory.update_one({"user_id": user_id}, {"$set": {"pay_flow_active": False}})
 
 
-def notify_payment_received(order: dict) -> None:
-    user_id = order.get("user_id")
-    if not user_id:
-        print(f"WARNING: Order {order.get('order_id')} has no user_id, cannot notify.")
+def notify_payment_received(order: dict, bot_token: str) -> None:
+    chat_id = order.get("chat_id")
+    if not chat_id:
+        print(f"WARNING: Order {order.get('order_id')} has no chat_id, cannot notify.")
         return
 
     text = (
         f"Payment received for order {order['order_id']} "
         f"(amount: {order.get('price')}). Thank you! Your order is confirmed."
     )
-    sent = send_telegram_message(user_id, text)
+    sent = send_telegram_message(bot_token, chat_id, text)
     if not sent:
         print(f"WARNING: Could not notify user for order {order['order_id']}.")
 
 
-def reduce_stock(prod_id: str) -> None:
-    products = get_collection("Spes-AI", "products")
+def reduce_stock(db_name: str, prod_id: str) -> None:
+    products = get_collection(db_name, "products")
     # The stock filter keeps the count from going below zero
     result = products.update_one(
         {"prod_id": prod_id, "stock_available": {"$gt": 0}},
@@ -93,17 +96,25 @@ def reduce_stock(prod_id: str) -> None:
         print(f"WARNING: No stock left to reduce for product {prod_id}.")
 
 
-@app.route("/razorpay/webhook", methods=["POST"])
-def razorpay_webhook():
+@app.route("/razorpay/webhook/<merchant_id>", methods=["POST"])
+def razorpay_webhook(merchant_id: str):
+    merchants = get_collection(PLATFORM_DB, "merchants")
+    merchant = merchants.find_one({"merchant_id": merchant_id})
+    if merchant is None:
+        print("WARNING: Webhook for an unknown merchant.")
+        return "unknown merchant", 404
+
     # Must read the raw bytes: the signature is calculated on them exactly as sent
     raw_body = request.get_data()
     signature = request.headers.get("X-Razorpay-Signature", "")
+    secret = decrypt(merchant["webhook_secret"])
 
-    if not is_valid_signature(raw_body, signature):
+    if not is_valid_signature(raw_body, signature, secret):
         print("WARNING: Webhook rejected, invalid signature.")
         return "invalid signature", 400
 
-    orders = get_collection("Spes-AI", "Orders")
+    db_name = merchant["db_name"]
+    orders = get_collection(db_name, "Orders")
     payload = json.loads(raw_body)
 
     # Log only the event type: the payload holds contact, email and card/UPI details
@@ -126,6 +137,7 @@ def razorpay_webhook():
         
         # Only match unpaid orders, so a repeated event does not notify twice.
         # Returns the order as it was before the update, or None.
+        # Orders are read from this merchant's own database, so another merchant's order cannot match
         order = orders.find_one_and_update(
             {"order_id": order_id, "payment_status": 0, "cancelled": {"$ne": 1}},
             {"$set": {"payment_status": 1}}
@@ -135,9 +147,10 @@ def razorpay_webhook():
             return "ok", 200
 
         print("Database updated successfully.")
-        reduce_stock(order.get("prod_id"))
-        clear_pay_flow(order.get("user_id"))
-        notify_payment_received(order)
+        reduce_stock(db_name, order.get("prod_id"))
+        clear_pay_flow(db_name, order.get("user_id"))
+        bot_token = decrypt(merchant["bot_token"])
+        notify_payment_received(order, bot_token)
 
     return "ok", 200
 

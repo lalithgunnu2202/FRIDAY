@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from dependencies import short_term_memory, get_collection, list_unpaid_orders, list_paid_orders, describe_order, pick_choice, products
+from dependencies import short_term_memory, collection_for, list_unpaid_orders, list_paid_orders, describe_order, pick_choice
 from payment_agent import pay_response, link_has_expired, format_expiry
 
 QUIT_WORDS = ["back", "quit", "exit", "no"]
@@ -55,7 +55,7 @@ def start_orders_view(user_id: str) -> list:
 
 
 def show_order_details(user_id: str, order_id: str) -> Optional[str]:
-    orders = get_collection("Spes-AI", "Orders")
+    orders = collection_for(user_id, "Orders")
     order = orders.find_one({"order_id": order_id, "user_id": user_id}, {"_id": 0})
 
     # Same reply for missing and not-owned orders so ids cannot be probed
@@ -64,6 +64,7 @@ def show_order_details(user_id: str, order_id: str) -> Optional[str]:
     if order.get("payment_status") == 1 or order.get("cancelled") == 1:
         return None
 
+    products = collection_for(user_id, "products")
     prod = products.find_one({"prod_id": order.get("prod_id")}, {"_id": 0, "title": 1})
     title = prod.get("title", "Product") if prod else "Product"
 
@@ -145,7 +146,7 @@ def start_paid_orders_view(user_id: str) -> list:
 
 
 def show_paid_order_details(user_id: str, order_id: str) -> Optional[str]:
-    orders = get_collection("Spes-AI", "Orders")
+    orders = collection_for(user_id, "Orders")
     order = orders.find_one({"order_id": order_id, "user_id": user_id}, {"_id": 0})
 
     # Same reply for missing, not-owned and unpaid orders so ids cannot be probed
@@ -154,6 +155,7 @@ def show_paid_order_details(user_id: str, order_id: str) -> Optional[str]:
     if order.get("payment_status") != 1:
         return None
 
+    products = collection_for(user_id, "products")
     prod = products.find_one({"prod_id": order.get("prod_id")}, {"_id": 0, "title": 1})
     title = prod.get("title", "Product") if prod else "Product"
 

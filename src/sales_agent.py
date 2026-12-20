@@ -2,11 +2,26 @@ from buy_agent import buy_response
 from payment_agent import pay_response
 from cancel_agent import is_cancel, start_cancel, finish_cancel
 from orders_agent import start_orders_view, finish_orders_view, start_paid_orders_view
-from dependencies import llm, State,products, short_term_memory, Intent,productQuery
+from dependencies import llm, State, short_term_memory, Intent,productQuery, get_merchant_id, collection_for
+from merchants import use_credits
+from langchain_core.callbacks import UsageMetadataCallbackHandler
 structured_llm=llm.with_structured_output(productQuery)
+
+def call_llm(model, prompt: str, user_id: str):
+    handler = UsageMetadataCallbackHandler()
+    result = model.invoke(prompt, config={"callbacks": [handler]})
+
+    # One handler can see several models, so add up all of them
+    tokens = 0
+    for usage in handler.usage_metadata.values():
+        tokens += usage.get("total_tokens", 0)
+
+    use_credits(get_merchant_id(user_id), tokens)
+    return result
 
 def get_products(result: str, state:State):
     print(result)
+    products=collection_for(state.get("user_id"), "products")
     if result.product_id:
         prod=products.find_one(
             {"prod_id": result.product_id},
@@ -84,6 +99,7 @@ def follow_up(query,state:State):
     memory=short_term_memory.get(state.get("user_id"))
     prod_id=memory["prod_id"]
     short_term_memory.update(state.get("user_id"),**{"prod_id":prod_id})
+    products=collection_for(state.get("user_id"), "products")
     prod=products.find_one(
             {"prod_id": prod_id},
             {"_id": 0}
@@ -101,12 +117,12 @@ def follow_up(query,state:State):
             Answer only using the product information above. If it does not cover the question, say you don't have that information.
             Keep the answer as short as possible and end with a one-line call to action to buy.
             """
-        response=llm.invoke(prompt)
+        response=call_llm(llm, prompt, state.get("user_id"))
         return [response.content]
     else:
         return []
 
-def answer_other(query: str) -> list:
+def answer_other(query: str, user_id: str) -> list:
     prompt = f"""
         You are a shopping assistant bot. You can show products, answer questions about a product,
         place orders, take payments and list paid or unpaid orders. You cannot track shipments or handle returns.
@@ -119,13 +135,14 @@ def answer_other(query: str) -> list:
         If the message is a greeting, reply in at most 4 words.
         Do not make up facts. If you cannot help, say so briefly and mention what you can do.
         """
-    response = llm.invoke(prompt)
+    response = call_llm(llm, prompt, user_id)
     return [response.content]
 
 def start_buy(result, state: State, memory: dict) -> list:
     user_id = state.get("user_id")
 
     if result.product_id:
+        products = collection_for(user_id, "products")
         prod = products.find_one({"prod_id": result.product_id}, {"_id": 0})
         if prod is None:
             return [f"Product id {result.product_id} does not exist. Please check the id and try again."]
@@ -182,7 +199,7 @@ def agent(query, user_id: str):
         short_term_memory.update(user_id, buy_flow_active=False)
         return buy_response(state, resume_value=query)
 
-    result = structured_llm.invoke(query_2)
+    result = call_llm(structured_llm, query_2, user_id)
     print(result)
     if result.intent == Intent.BROWSE_PRODUCTS:
         return final_prods(result, state)
@@ -197,5 +214,5 @@ def agent(query, user_id: str):
     if result.intent == Intent.PAID_ORDERS:
         return start_paid_orders_view(user_id)
     if result.intent == Intent.OTHER:
-        return answer_other(query)
+        return answer_other(query, user_id)
     return ["I am having trouble understanding that. Could you rephrase?"]

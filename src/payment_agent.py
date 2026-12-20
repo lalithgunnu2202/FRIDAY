@@ -1,4 +1,5 @@
-from dependencies import State, short_term_memory, get_collection, no_trace, make_saver, list_unpaid_orders, describe_order, pick_choice, products
+from dependencies import State, short_term_memory, collection_for, no_trace, make_saver, list_unpaid_orders, describe_order, pick_choice
+from merchants import get_merchant, read_secret
 from langgraph.types import interrupt
 import razorpay
 from dotenv import load_dotenv
@@ -41,7 +42,7 @@ def order_details(state: State):
             "payment_url": None,
         }
 
-    orders_collection = get_collection("Spes-AI", "Orders")
+    orders_collection = collection_for(user_id, "Orders")
     order = orders_collection.find_one({"order_id": order_id}, {"_id": 0})
 
     # Same message for missing and not-owned orders so users cannot probe which ids exist
@@ -73,6 +74,7 @@ def order_details(state: State):
         }
 
     # Stock is only reduced after payment, so it can run out while the order waits unpaid
+    products = collection_for(user_id, "products")
     prod = products.find_one({"prod_id": order.get("prod_id")}, {"stock_available": 1})
     if prod is None or prod.get("stock_available", 0) <= 0:
         return {
@@ -132,6 +134,7 @@ def format_expiry(expires_at: Optional[int]) -> str:
 def make_link_for_order(orders_collection, order: dict) -> Optional[dict]:
     try:
         payment = create_payment_link(
+            merchant_id=order["merchant_id"],
             order_id=order["order_id"],
             amount=order["price"],
             customer_name="Lark-AI",
@@ -153,20 +156,25 @@ def make_link_for_order(orders_collection, order: dict) -> Optional[dict]:
 
 load_dotenv()
 
-client = razorpay.Client(
-    auth=(
-        os.getenv("TEST_API_KEY"),
-        os.getenv("TEST_SECRET")
-    )
-)
+@no_trace
+def get_razorpay_client(merchant_id: str) -> razorpay.Client:
+    merchant = get_merchant(merchant_id)
+    if merchant is None:
+        raise ValueError(f"Unknown merchant: {merchant_id}")
+
+    key_id = read_secret(merchant, "razorpay_key_id")
+    key_secret = read_secret(merchant, "razorpay_key_secret")
+    return razorpay.Client(auth=(key_id, key_secret))
 
 @traceable(name="Created Payment link")
 def create_payment_link(
+    merchant_id: str,
     order_id: str,
     amount: float,
     customer_name: str,
     customer_phone: str
 ):
+    client = get_razorpay_client(merchant_id)
     expires_at = int(time.time()) + LINK_EXPIRY_MINUTES * 60
     payment_link = client.payment_link.create({
         "amount": int(round(amount * 100)),   # paise; round, because 19.99 * 100 is 1998.999...
@@ -217,7 +225,7 @@ def payment_agent(state: State):
     user_input = msg1.lower().strip()
     
     # 3. Query the database CORRECTLY using a dictionary
-    orders = get_collection("Spes-AI", "Orders")
+    orders = collection_for(state["user_id"], "Orders")
     order = orders.find_one({"order_id": order_id})
 
     # 4. Safely check if the order exists AND the payment status is updated

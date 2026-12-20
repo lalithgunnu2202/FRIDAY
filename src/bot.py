@@ -1,11 +1,17 @@
 from dotenv import load_dotenv
+from cryptography.fernet import InvalidToken
 from telegram import Update
+from telegram.error import TelegramError
 from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
-import os
+import asyncio
 
 from sales_agent import agent
+from dependencies import make_user_id
+from merchants import can_serve, list_merchants, read_secret
 
 load_dotenv()
+
+RELOAD_SECONDS = 60
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Send a welcome message when /start is issued."""
@@ -48,12 +54,20 @@ async def send_reply(update: Update, reply: list):
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE, text=None):
     user_text = text or update.message.text
-    user_ph_no = update.effective_user.id
+    merchant_id = context.application.bot_data["merchant_id"]
+
+    # Checked on every message, so a merchant with no credits stops at once
+    if not can_serve(merchant_id):
+        await update.message.reply_text("Sorry, this service is temporarily unavailable.")
+        return
+
+    user_id = make_user_id(merchant_id, update.effective_user.id)
     # Show "typing" indicator
     await update.message.chat.send_action(action="typing")
     try:
-        print(user_ph_no)
-        response = agent(user_text,str(user_ph_no))
+        print(user_id)
+        # Runs in a thread, so one slow LLM call does not freeze every merchant's bot
+        response = await asyncio.to_thread(agent, user_text, user_id)
         print(response)
 
         # A list of replies (one per product) is sent as separate messages
@@ -74,17 +88,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE, tex
 async def error_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Log errors."""
 
-def main():
-    """Start the bot."""
-    # Get bot token from environment
-    token = os.getenv("TELEGRAM_BOT_TOKEN")
-    
-    if not token:
-        print("❌ Please set TELEGRAM_BOT_TOKEN in your .env file")
-        print("Get a token from @BotFather on Telegram")
-        return
-    
-    # Create Application
+def build_application(token: str, merchant_id: str) -> Application:
     # Photo sends by URL can take longer than the 5s default while Telegram fetches the image
     application = (
         Application.builder()
@@ -95,24 +99,78 @@ def main():
         .pool_timeout(30)
         .build()
     )
-    
-    # Add command handlers
+    # Handlers read this to know which merchant the chat belongs to
+    application.bot_data["merchant_id"] = merchant_id
+
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("help", help_command))
-    
-    # Add message handler for regular messages
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
-    
-    # Add error handler
     application.add_error_handler(error_handler)
-    
-    # Start the bot
-    print("🤖 Bot is starting...")
-    print(f"✅ Using token: {token[:10]}...")
+    return application
+
+async def start_bot(merchant: dict) -> Application:
+    token = read_secret(merchant, "bot_token")
+    application = build_application(token, merchant["merchant_id"])
+    await application.initialize()
+    await application.start()
+    await application.updater.start_polling(allowed_updates=Update.ALL_TYPES)
+    print(f"🤖 Started bot for {merchant['merchant_id']}")
+    return application
+
+async def stop_bot(application: Application) -> None:
+    await application.updater.stop()
+    await application.stop()
+    await application.shutdown()
+
+async def sync_bots(running: dict) -> None:
+    """Start bots for new merchants, restart changed tokens, stop removed merchants."""
+    merchants = list_merchants()
+    current_ids = [merchant["merchant_id"] for merchant in merchants]
+
+    for merchant in merchants:
+        merchant_id = merchant["merchant_id"]
+        saved_token = merchant["bot_token"]
+        entry = running.get(merchant_id)
+
+        if entry is not None and entry["saved_token"] == saved_token:
+            continue
+
+        if entry is not None:
+            await stop_bot(entry["application"])
+            del running[merchant_id]
+
+        try:
+            application = await start_bot(merchant)
+        except (TelegramError, InvalidToken) as e:
+            # One merchant with a bad token must not stop the others.
+            # Only the error type is logged, the message can contain the token
+            print(f"ERROR: Could not start bot for {merchant_id}: {type(e).__name__}")
+            continue
+        running[merchant_id] = {"application": application, "saved_token": saved_token}
+
+    for merchant_id in list(running):
+        if merchant_id not in current_ids:
+            await stop_bot(running[merchant_id]["application"])
+            del running[merchant_id]
+            print(f"Stopped bot for removed merchant {merchant_id}")
+
+async def run_all_bots() -> None:
+    running = {}
     print("Press Ctrl+C to stop")
-    
-    # Run the bot until Ctrl+C
-    application.run_polling(stop_signals=False,allowed_updates=Update.ALL_TYPES)
+    try:
+        while True:
+            await sync_bots(running)
+            await asyncio.sleep(RELOAD_SECONDS)
+    finally:
+        for entry in running.values():
+            await stop_bot(entry["application"])
+
+def main():
+    """Start one bot per merchant."""
+    try:
+        asyncio.run(run_all_bots())
+    except KeyboardInterrupt:
+        print("Bots stopped")
 
 if __name__ == '__main__':
     main()

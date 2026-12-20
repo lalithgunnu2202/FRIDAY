@@ -10,3 +10,4 @@ langchain-google-genai
 langsmith
 fastapi
 uvicorn
+cryptography

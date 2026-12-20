@@ -4,8 +4,8 @@ from typing import Optional
 
 import razorpay
 
-from dependencies import short_term_memory, get_collection, list_unpaid_orders, describe_order, pick_choice
-from payment_agent import client, link_has_expired
+from dependencies import short_term_memory, collection_for, list_unpaid_orders, describe_order, pick_choice
+from payment_agent import get_razorpay_client, link_has_expired
 
 CANCEL_WORDS = ["cancel", "stop", "abort", "never mind"]
 BACK_WORDS = ["no", "back", "never mind"]
@@ -104,7 +104,7 @@ def finish_cancel(user_id: str, reply: str, memory: dict) -> Optional[list]:
 
 
 def cancel_order_by_id(user_id: str, order_id: str) -> str:
-    orders = get_collection("Spes-AI", "Orders")
+    orders = collection_for(user_id, "Orders")
     order = orders.find_one({"order_id": order_id})
 
     # Same reply for missing and not-owned orders so ids cannot be probed
@@ -124,6 +124,7 @@ def cancel_order_by_id(user_id: str, order_id: str) -> str:
     link_id = order.get("payment_link_id")
     if link_id is not None and not link_has_expired(order):
         try:
+            client = get_razorpay_client(order["merchant_id"])
             client.payment_link.cancel(link_id)
         except (razorpay.errors.BadRequestError, razorpay.errors.ServerError, razorpay.errors.GatewayError) as e:
             print(f"WARNING: Could not cancel payment link {link_id}: {e}")

@@ -1,4 +1,4 @@
-from dependencies import State,products, short_term_memory, no_trace, reserve_order_id, make_saver, get_last_address
+from dependencies import State, short_term_memory, no_trace, reserve_order_id, make_saver, get_last_address, split_user_id, collection_for
 from langgraph.types import interrupt
 from langgraph.graph import StateGraph, START, END
 from langchain_core.messages import HumanMessage, AIMessage
@@ -13,6 +13,7 @@ def approve(state: State):
         return {"stop_reason": "Session expired. Please select a product again.",
                 "user_id": user_id, "approval_status": False}
 
+    products = collection_for(user_id, "products")
     prod = products.find_one({"prod_id": memory["prod_id"]}, {"_id": 0})
     if not prod:
         return {"stop_reason": "Product no longer available.",
@@ -101,23 +102,25 @@ def confirm_address(state: State):
 
 @traceable(name="creating order")
 def create_order(state:State):
-    from dependencies import get_collection
-    orders=get_collection("Spes-AI","Orders")
+    orders=collection_for(state.get("user_id"),"Orders")
     address=state.get("address")
     if address is None:
         msg="Sorry, we could not find your address. Please try again."
         return {"messages":[AIMessage(content=msg)]}
 
-    memory=short_term_memory.get(state.get("user_id"))
+    user_id=state.get("user_id")
+    merchant_id, chat_id = split_user_id(user_id)
+    memory=short_term_memory.get(user_id)
     prod_id=memory["prod_id"]
 
     # Stock may have run out while the customer was typing the address
+    products=collection_for(user_id,"products")
     prod=products.find_one({"prod_id": prod_id}, {"stock_available": 1})
     if prod is None or prod.get("stock_available", 0) <= 0:
         msg="Sorry, this product just went out of stock."
         return {"messages":[AIMessage(content=msg)]}
 
-    order_id=reserve_order_id()
+    order_id=reserve_order_id(user_id)
     if order_id is None:
         msg="Sorry, we could not create your order right now. Please try again."
         return {"messages":[AIMessage(content=msg)]}
@@ -126,7 +129,10 @@ def create_order(state:State):
     result = orders.update_one(
         {"order_id": order_id},
         {"$set": {
-            "user_id": state.get("user_id"),
+            "user_id": user_id,
+            "merchant_id": merchant_id,
+            # Raw Telegram id, so the webhook can message the customer
+            "chat_id": chat_id,
             "address":address,
             "price":state["price"],
             "prod_id":prod_id,
