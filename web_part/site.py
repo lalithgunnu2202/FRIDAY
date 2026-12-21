@@ -1,6 +1,7 @@
 import os
 import re
 
+from bson import ObjectId
 from cryptography.fernet import Fernet
 from dotenv import load_dotenv
 from flask import Flask, make_response, redirect, render_template, request, session, url_for
@@ -8,8 +9,11 @@ from flask_wtf.csrf import CSRFProtect
 from pymongo import MongoClient
 from pymongo.collection import Collection
 from pymongo.errors import DuplicateKeyError
+from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.wrappers import Response
+
+import catalog
 
 load_dotenv()
 app = Flask(__name__)
@@ -18,6 +22,9 @@ app = Flask(__name__)
 app.secret_key = os.getenv("FLASK_SECRET_KEY")
 if not app.secret_key:
     raise RuntimeError("FLASK_SECRET_KEY is not set in web_part/.env")
+
+# Rejects bigger uploads before they are read into memory
+app.config["MAX_CONTENT_LENGTH"] = catalog.MAX_FILE_MB * 1024 * 1024
 
 # Rejects any POST that does not carry the token from our own form
 csrf = CSRFProtect(app)
@@ -45,6 +52,8 @@ SAVED_MESSAGES = {
     "bot_token": "Bot token saved.",
     "razorpay": "Razorpay credentials saved.",
 }
+LOGIN_AGAIN = "You are logged out. Reload the page and log in again."
+PRODUCT_MISSING = "That product no longer exists."
 
 
 def get_merchants() -> Collection:
@@ -272,6 +281,135 @@ def save_razorpay() -> Response:
 
     save_secrets(merchant["merchant_id"], secrets)
     return redirect(url_for("show_settings", saved="razorpay"))
+
+
+def get_products(merchant: dict) -> Collection:
+    # The database comes from the logged-in merchant, never from the request
+    return mongo_client[merchant["db_name"]]["products"]
+
+
+def find_product(products: Collection, product_id: str) -> dict | None:
+    if not ObjectId.is_valid(product_id):
+        return None
+    return products.find_one({"_id": ObjectId(product_id)})
+
+
+def read_table_values(merchant: dict) -> dict:
+    """Return what catalog_table.html needs for the page named in the address."""
+    page_number = request.args.get("page", 1, type=int)
+    products, page, total_pages, total = catalog.list_page(get_products(merchant), page_number)
+    return {
+        "products": products,
+        "page": page,
+        "total_pages": total_pages,
+        "total": total,
+        "to_values": catalog.product_to_values,
+    }
+
+
+def render_catalog(merchant: dict, **values: object) -> Response:
+    table_values = read_table_values(merchant)
+    return render_private_page("catalog.html", merchant, limits=catalog, **table_values, **values)
+
+
+def render_table(merchant: dict) -> Response:
+    return render_private_page("catalog_table.html", merchant, **read_table_values(merchant))
+
+
+@app.route("/catalog")
+def show_catalog() -> Response:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return redirect(url_for("login"))
+    return render_catalog(merchant)
+
+
+# The routes below are called by static/catalog.js, so they answer with
+# the new table or with a short error text instead of redirecting
+@app.route("/catalog/table")
+def show_table() -> Response | tuple[str, int]:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return LOGIN_AGAIN, 401
+    return render_table(merchant)
+
+
+@app.route("/catalog/upload", methods=["POST"])
+def upload_catalog() -> Response:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return redirect(url_for("login"))
+
+    file = request.files.get("catalog_file")
+    if file is None or not file.filename:
+        return render_catalog(merchant, error="Choose a .csv or .xlsx file.")
+
+    records, error = catalog.read_catalog_file(file.filename, file.read())
+    if error:
+        return render_catalog(merchant, error=error)
+
+    added, skipped = catalog.import_products(get_products(merchant), records)
+    message = f"{added} products added, {len(skipped)} skipped."
+    return render_catalog(merchant, message=message, skipped=skipped)
+
+
+@app.route("/catalog/new", methods=["POST"])
+def new_product() -> Response | tuple[str, int]:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return LOGIN_AGAIN, 401
+
+    values = request.form.to_dict()
+    error = catalog.add_product(get_products(merchant), values)
+    if error:
+        return error, 422
+    return render_table(merchant)
+
+
+@app.route("/catalog/<product_id>/edit", methods=["POST"])
+def edit_product(product_id: str) -> Response | tuple[str, int]:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return LOGIN_AGAIN, 401
+
+    products = get_products(merchant)
+    product = find_product(products, product_id)
+    if product is None:
+        return PRODUCT_MISSING, 404
+
+    values = request.form.to_dict()
+    # Orders point at prod_id, so it cannot change after the product is created
+    values["prod_id"] = str(product.get("prod_id", ""))
+    changes, error = catalog.build_product(values)
+    if error:
+        return error, 422
+
+    products.update_one({"_id": product["_id"]}, {"$set": changes})
+    return render_table(merchant)
+
+
+@app.route("/catalog/<product_id>/delete", methods=["POST"])
+def delete_product(product_id: str) -> Response | tuple[str, int]:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return LOGIN_AGAIN, 401
+
+    products = get_products(merchant)
+    product = find_product(products, product_id)
+    if product is None:
+        return PRODUCT_MISSING, 404
+
+    products.delete_one({"_id": product["_id"]})
+    return render_table(merchant)
+
+
+@app.errorhandler(RequestEntityTooLarge)
+def show_file_too_large(error: RequestEntityTooLarge) -> Response | tuple[str, int]:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return redirect(url_for("login"))
+    message = f"The file is bigger than {catalog.MAX_FILE_MB} MB. Split it and upload the parts."
+    return render_catalog(merchant, error=message)
 
 
 if __name__ == "__main__":

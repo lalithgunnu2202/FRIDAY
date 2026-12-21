@@ -1,0 +1,173 @@
+{% extends "app_base.html" %}
+
+{% block title %}Catalog{% endblock %}
+
+{% block content %}
+    {% set rules %}
+      <p><b>Before you upload</b></p>
+      <ul>
+        <li>.csv (saved as CSV UTF-8) or .xlsx. Old .xls files do not work.</li>
+        <li>At most {{ limits.MAX_FILE_MB }} MB and {{ limits.MAX_ROWS }} products per file.</li>
+        <li>Only the first Excel sheet is read. Its first row must be the column names.</li>
+        <li>New products are added to your list. A prod_id you already have is skipped, not changed.</li>
+        <li>Rows with mistakes are skipped and listed. The other rows are saved.</li>
+      </ul>
+
+      <p><b>Required columns</b></p>
+      <ul>
+        <li><code>prod_id</code>: your unique code, 1 to 30 letters, numbers, _ or -</li>
+        <li><code>title</code>: up to {{ limits.MAX_TITLE_LENGTH }} characters</li>
+        <li><code>price</code>: a number above 0, without commas or currency symbols</li>
+        <li><code>stock_available</code>: a whole number, 0 or more</li>
+        <li><code>image_src</code>: a public image link starting with http:// or https://</li>
+      </ul>
+
+      <p><b>Optional columns</b></p>
+      <ul>
+        <li><code>body_html</code>: description, up to {{ limits.MAX_DESCRIPTION_LENGTH }} characters</li>
+        <li><code>type</code>: for example shoes</li>
+        <li><code>tags</code>: separated by commas</li>
+      </ul>
+      <p class="hint">Other columns are ignored.</p>
+    {% endset %}
+
+    <style>
+      /* Lets the column shrink, so a wide table scrolls inside it and not the whole page */
+      main { min-width: 0; }
+      .wide { max-width: none; overflow-x: auto; }
+      table { width: 100%; border-collapse: collapse; font-size: 14px; }
+      th, td { padding: 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+      td img { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; }
+      .actions { display: flex; gap: 12px; align-items: center; }
+      button.link { padding: 4px 0; background: none; color: var(--ink); text-decoration: underline; }
+      button:disabled { opacity: .5; cursor: wait; }
+      /* app_base.html clears every margin, which would push the box to the corner */
+      dialog { width: min(520px, 92vw); max-height: 90vh; margin: auto; padding: 24px; border: 0; border-radius: 18px; color: var(--ink); box-shadow: var(--shadow); }
+      dialog::backdrop { background: rgba(15, 30, 46, .35); }
+      dialog[open] { animation: rise .18s ease-out; }
+      dialog[open]::backdrop { animation: fade .18s ease-out; }
+      @keyframes rise { from { opacity: 0; transform: translateY(12px) scale(.98); } }
+      @keyframes fade { from { opacity: 0; } }
+      .buttons { position: sticky; bottom: -24px; display: flex; gap: 10px; justify-content: flex-end; margin: 18px 0 -24px; padding: 12px 0 24px; background: #fff; }
+      button.quiet { background: none; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+      .toast { position: fixed; bottom: 24px; left: 50%; padding: 10px 18px; border-radius: 999px; background: var(--ink); color: var(--cream); font-size: 14px; opacity: 0; transform: translate(-50%, 8px); transition: opacity .2s, transform .2s; pointer-events: none; }
+      .toast.visible { opacity: 1; transform: translate(-50%, 0); }
+      .card ul { margin: 0 0 18px 18px; font-size: 14px; }
+      .pages { display: flex; gap: 16px; align-items: center; margin-top: 18px; }
+      .pages a { color: var(--ink); }
+      .title-row { position: relative; display: flex; gap: 8px; align-items: center; margin-bottom: 18px; }
+      .title-row h2 { margin-bottom: 0; }
+      button.info { width: 18px; height: 18px; padding: 0; border: 1px solid var(--ink); background: none; color: var(--ink); font: italic 600 12px/1 var(--serif); }
+      .popup { position: absolute; top: calc(100% + 6px); left: 0; z-index: 1; width: min(340px, 100%); padding: 14px; border-radius: 12px; background: #fff; box-shadow: var(--shadow); font-size: 12px; }
+      .card .popup ul { margin-bottom: 10px; font-size: 12px; }
+    </style>
+
+    <h1>Catalog</h1>
+    <p class="lead">Upload your products from a file, or add them one by one.</p>
+
+    {% if error %}
+      <p class="error" role="alert">{{ error }}</p>
+    {% endif %}
+    {% if message %}
+      <p class="success" role="status">{{ message }}</p>
+    {% endif %}
+    {% if skipped %}
+      <div class="card">
+        <h2>Skipped rows</h2>
+        <ul>
+          {% for reason in skipped[:50] %}
+            <li>{{ reason }}</li>
+          {% endfor %}
+        </ul>
+        {% if skipped|length > 50 %}
+          <p class="hint">And {{ skipped|length - 50 }} more.</p>
+        {% endif %}
+      </div>
+    {% endif %}
+
+    <form class="card" method="post" action="/catalog/upload" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="title-row">
+        <h2>Upload a file</h2>
+        <button type="button" class="info" id="rules-button" title="File rules" aria-label="File rules" aria-expanded="false" {% if total == 0 %}hidden{% endif %}>i</button>
+        <div class="popup" id="rules-popup" hidden>{{ rules }}</div>
+      </div>
+
+      {# A first upload shows the rules in full, later ones only on request #}
+      <div id="rules-full" {% if total > 0 %}hidden{% endif %}>
+        {{ rules }}
+        <br>
+      </div>
+
+      <label>Catalog file
+        <input type="file" name="catalog_file" accept=".csv,.xlsx" required>
+      </label>
+      <button type="submit">Upload</button>
+    </form>
+
+    <div class="card wide" id="product-list">
+      {% include "catalog_table.html" %}
+    </div>
+
+    <dialog id="product-dialog" aria-labelledby="product-heading">
+      <form id="product-form" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <h2 id="product-heading">Edit product</h2>
+
+        <label>Product ID
+          <span class="hint">1 to 30 letters, numbers, _ or -. It cannot be changed later.</span>
+          <input type="text" name="prod_id" maxlength="30" pattern="[A-Za-z0-9_\-]{1,30}" required>
+        </label>
+        <label>Title
+          <span class="hint">Up to {{ limits.MAX_TITLE_LENGTH }} characters.</span>
+          <input type="text" name="title" maxlength="{{ limits.MAX_TITLE_LENGTH }}" required>
+        </label>
+        <label>Price (Rs)
+          <span class="hint">A number above 0.</span>
+          <input type="number" name="price" min="0.01" max="{{ limits.MAX_PRICE }}" step="0.01" required>
+        </label>
+        <label>Stock available
+          <span class="hint">A whole number. 0 shows the product as unavailable.</span>
+          <input type="number" name="stock_available" min="0" max="{{ limits.MAX_STOCK }}" step="1" required>
+        </label>
+        <label>Image link
+          <span class="hint">A public link starting with http:// or https://.</span>
+          <input type="url" name="image_src" required>
+        </label>
+        <label>Description (optional)
+          <span class="hint">Up to {{ limits.MAX_DESCRIPTION_LENGTH }} characters.</span>
+          <textarea name="body_html" rows="4" maxlength="{{ limits.MAX_DESCRIPTION_LENGTH }}"></textarea>
+        </label>
+        <label>Type (optional)
+          <span class="hint">For example shoes.</span>
+          <input type="text" name="type">
+        </label>
+        <label>Tags (optional)
+          <span class="hint">Separated by commas.</span>
+          <input type="text" name="tags">
+        </label>
+
+        <p class="error" role="alert" hidden></p>
+        <div class="buttons">
+          <button type="button" class="quiet" data-close>Cancel</button>
+          <button type="submit">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="delete-dialog" aria-labelledby="delete-heading">
+      <form id="delete-form" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <h2 id="delete-heading">Delete this product?</h2>
+        <p id="delete-title"></p>
+        <p class="error" role="alert" hidden></p>
+        <div class="buttons">
+          <button type="button" class="quiet" data-close>Cancel</button>
+          <button type="submit">Delete</button>
+        </div>
+      </form>
+    </dialog>
+
+    <p class="toast" id="toast" role="status"></p>
+    <script src="{{ url_for('static', filename='catalog.js') }}"></script>
+{% endblock %}
