@@ -11,6 +11,17 @@
         min-height: 100%;
       }
 
+      button:not(.quiet), dialog button { margin-top: 18px; }
+      .history { overflow-x: auto; }
+      table { width: 100%; border-collapse: collapse; font-size: 14px; }
+      th, td { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; }
+      td.successful { color: #1F6B34; }
+      td.failed { color: #9B2C1F; }
+      /* app_base.html clears every margin, which would push the box to the corner */
+      dialog { width: min(420px, 92vw); margin: auto; padding: 24px; border: 0; border-radius: 18px; color: var(--ink); box-shadow: var(--shadow); }
+      dialog::backdrop { background: rgba(15, 30, 46, .35); }
+      button.quiet { margin-left: 8px; background: none; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+
       @media (max-width: 1000px) {
         .credits-layout {
           grid-template-columns: 1fr;
@@ -28,14 +39,74 @@
         {% elif status != "active" %}
           <p class="error" role="alert">Your account is not active, so your bot is not replying.</p>
         {% endif %}
+        {% if error %}
+          <p class="error" role="alert">{{ error }}</p>
+        {% endif %}
+        {% if message %}
+          <p class="success" role="status">{{ message }}</p>
+        {% endif %}
 
         <div class="card">
           <h2>Available credits</h2>
           <p style="font: 400 56px/1.1 var(--serif)">{{ "%.2f"|format(credits) }}</p>
           <p class="hint">Account status: {{ status.replace("_", " ") }}</p>
+          <button type="button" id="open-buy">Add credits</button>
+        </div>
+
+        <div class="card history">
+          <h2>Transactions</h2>
+          {% if transactions %}
+            <table>
+              <tr><th>Date</th><th>Credits</th><th>Amount</th><th>Status</th></tr>
+              {% for transaction in transactions %}
+                <tr>
+                  <td>{{ transaction.date }}</td>
+                  <td>{{ transaction.credits }}</td>
+                  <td>₹{{ transaction.amount }}</td>
+                  <td class="{{ transaction.status }}">{{ transaction.status.capitalize() }}</td>
+                </tr>
+              {% endfor %}
+            </table>
+          {% else %}
+            <p class="hint">No transactions yet.</p>
+          {% endif %}
         </div>
       </section>
 
       {% include "chat_demo.html" %}
     </div>
+
+    <dialog id="buy-box">
+      <form method="post" action="/credits/buy">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <h2>Add credits</h2>
+        <p class="lead">1 credit costs ₹{{ price_per_credit }}.</p>
+        <br>
+        <label>How many credits do you want?
+          <input type="number" name="credits" id="quantity" min="1" max="{{ max_credits }}" step="1" required>
+        </label>
+        <p>Amount to pay: <b id="total">₹0</b></p>
+        <button type="submit">Pay</button>
+        <button type="button" class="quiet" id="close-buy">Cancel</button>
+      </form>
+    </dialog>
+
+    <script>
+      const buyBox = document.getElementById("buy-box");
+      const quantityInput = document.getElementById("quantity");
+
+      function showTotal() {
+        const total = Number(quantityInput.value) * {{ price_per_credit }};
+        document.getElementById("total").textContent = "₹" + total;
+      }
+
+      document.getElementById("open-buy").addEventListener("click", () => buyBox.showModal());
+      document.getElementById("close-buy").addEventListener("click", () => buyBox.close());
+      quantityInput.addEventListener("input", showTotal);
+
+      {% if is_waiting %}
+        // The webhook can arrive a little after the buyer is sent back
+        setTimeout(() => location.reload(), 5000);
+      {% endif %}
+    </script>
 {% endblock %}

@@ -10,6 +10,8 @@ import urllib.request
 from cryptography.fernet import Fernet
 from dotenv import load_dotenv
 
+import credit_payments
+
 
 load_dotenv()
 app = Flask(__name__)
@@ -153,6 +155,46 @@ def razorpay_webhook(merchant_id: str):
         notify_payment_received(order, bot_token)
 
     return "ok", 200
+
+
+def credits_webhook():
+    """Handle Razorpay events for credit purchases."""
+    # Must read the raw bytes: the signature is calculated on them exactly as sent
+    raw_body = request.get_data()
+    signature = request.headers.get("X-Razorpay-Signature", "")
+
+    if not is_valid_signature(raw_body, signature, os.getenv("CREDITS_WEBHOOK_SECRET")):
+        print("WARNING: Credits webhook rejected, invalid signature.")
+        return "invalid signature", 400
+
+    payload = json.loads(raw_body)
+    event = payload.get("event")
+    print("CREDITS EVENT TYPE:", event)
+
+    payment = payload.get("payload", {}).get("payment", {}).get("entity", {})
+    # Razorpay sends an empty list when a payment has no notes
+    notes = payment.get("notes") or {}
+    if "credit_txn_id" in notes:
+        credit_payments.handle_event(mongo_client[PLATFORM_DB], event, payment)
+    return "ok", 200
+
+
+def add_credits_route(url: str) -> None:
+    """Make this server answer at the path of the credits webhook URL from .env."""
+    path = urllib.parse.urlparse(url).path
+    if not url.startswith("https://") or len(path) < 2:
+        raise RuntimeError("CREDITS_WEBHOOK_URL must be a full address, like https://your-domain.com/your/path")
+    if not os.getenv("CREDITS_WEBHOOK_SECRET"):
+        raise RuntimeError("CREDITS_WEBHOOK_SECRET is not set in web_part/.env")
+    app.add_url_rule(path, view_func=credits_webhook, methods=["POST"])
+
+
+credits_webhook_url = os.getenv("CREDITS_WEBHOOK_URL", "").strip()
+if credits_webhook_url:
+    add_credits_route(credits_webhook_url)
+else:
+    print("WARNING: CREDITS_WEBHOOK_URL is not set in web_part/.env")
+
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000, debug=True)

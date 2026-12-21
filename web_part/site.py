@@ -1,6 +1,8 @@
 import os
 import re
 
+import razorpay
+import requests
 from bson import ObjectId
 from cryptography.fernet import Fernet
 from dotenv import load_dotenv
@@ -14,6 +16,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.wrappers import Response
 
 import catalog
+import credit_payments
 
 load_dotenv()
 app = Flask(__name__)
@@ -40,8 +43,9 @@ MIN_PASSWORD_LENGTH = 8
 # No ":" allowed, it separates the merchant from the customer in user_id
 BRAND_ID_PATTERN = re.compile(r"[a-z0-9_-]{3,30}")
 EMAIL_PATTERN = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
-# A brand ID becomes a database name, so it must not point at MongoDB's own or ours
-RESERVED_DB_NAMES = ["admin", "local", "config", PLATFORM_DB.lower()]
+# A brand ID becomes a database name, so it must not point at MongoDB's own or ours.
+# "credits" is also taken: /razorpay/webhook/credits receives credit payments
+RESERVED_DB_NAMES = ["admin", "local", "config", "credits", PLATFORM_DB.lower()]
 
 # Same names as SECRET_FIELDS in src/merchants.py, which the bot reads
 RAZORPAY_FIELDS = ["razorpay_key_id", "razorpay_key_secret", "webhook_secret"]
@@ -239,16 +243,94 @@ def show_dashboard() -> Response:
     return render_private_page("dashboard.html", merchant)
 
 
+def render_credits(merchant: dict, error: str = "") -> Response:
+    platform_db = mongo_client[PLATFORM_DB]
+    transactions = credit_payments.list_transactions(platform_db, merchant["merchant_id"])
+
+    # Razorpay sends the buyer back with ?txn= after paying
+    returned_id = request.args.get("txn")
+    returned = None
+    for transaction in transactions:
+        if transaction["transaction_id"] == returned_id:
+            returned = transaction
+
+    message = ""
+    is_waiting = False
+    if returned and returned["status"] == "successful":
+        message = f"Payment successful. {returned['credits']} credits added."
+    elif returned and returned["status"] == "pending":
+        message = "Waiting for Razorpay to confirm your payment..."
+        is_waiting = True
+    elif transactions and transactions[0]["status"] == "failed" and not error:
+        error = "Your last payment failed. No credits were added."
+
+    # The last reply can cost more than what was left, so the stored balance can be below zero
+    credits = max(merchant.get("credits", 0), 0)
+    return render_private_page(
+        "credits.html",
+        merchant,
+        credits=credits,
+        status=merchant.get("status", ""),
+        price_per_credit=credit_payments.PRICE_PER_CREDIT,
+        max_credits=credit_payments.MAX_CREDITS,
+        transactions=transactions,
+        error=error,
+        message=message,
+        is_waiting=is_waiting,
+    )
+
+
+def get_payment_client() -> razorpay.Client | None:
+    """Return the client for the account that receives credit money, or None if it is not set up."""
+    # Our own account from .env. Customer orders use each brand's keys from MongoDB
+    key_id = os.getenv("TEST_API_KEY")
+    key_secret = os.getenv("TEST_SECRET")
+    if not key_id or not key_secret:
+        print("ERROR: TEST_API_KEY or TEST_SECRET is not set in web_part/.env")
+        return None
+    return razorpay.Client(auth=(key_id, key_secret))
+
+
 @app.route("/credits")
 def show_credits() -> Response:
     merchant = find_logged_in_merchant()
     if merchant is None:
         return redirect(url_for("login"))
+    return render_credits(merchant)
 
-    # The last reply can cost more than what was left, so the stored balance can be below zero
-    credits = max(merchant.get("credits", 0), 0)
-    status = merchant.get("status", "")
-    return render_private_page("credits.html", merchant, credits=credits, status=status)
+
+@app.route("/credits/buy", methods=["POST"])
+def buy_credits() -> Response:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return redirect(url_for("login"))
+
+    quantity = credit_payments.read_quantity(request.form.get("credits", "").strip())
+    if quantity is None:
+        error = f"Enter a whole number of credits from 1 to {credit_payments.MAX_CREDITS}."
+        return render_credits(merchant, error=error)
+
+    client = get_payment_client()
+    if client is None:
+        return render_credits(merchant, error="Payments are not set up yet. Please try again later.")
+
+    platform_db = mongo_client[PLATFORM_DB]
+    transaction = credit_payments.create_transaction(platform_db, merchant["merchant_id"], quantity)
+    return_url = url_for("show_credits", txn=transaction["transaction_id"], _external=True)
+
+    try:
+        payment_url = credit_payments.create_payment_link(client, transaction, return_url)
+    except (
+        razorpay.errors.BadRequestError,
+        razorpay.errors.ServerError,
+        razorpay.errors.GatewayError,
+        requests.exceptions.RequestException,
+    ) as e:
+        print(f"ERROR: Could not create a credit payment link: {e}")
+        credit_payments.mark_failed(platform_db, transaction["transaction_id"])
+        return render_credits(merchant, error="Could not start the payment. Please try again.")
+
+    return redirect(payment_url)
 
 
 @app.route("/settings")
