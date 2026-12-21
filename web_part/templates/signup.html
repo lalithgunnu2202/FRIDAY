@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>F.R.I.D.A.Y. | Try for your brand</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --cream: #FCFAF5;
+      --ink: #0F1E2E;
+      --muted: #645E57;
+      --line: rgba(15, 30, 46, .10);
+      --serif: "Newsreader", Georgia, serif;
+      --sans: "Inter", system-ui, sans-serif;
+      --shadow: 0 0 0 1px rgba(15, 30, 46, .06), 0 12px 32px -20px rgba(60, 40, 10, .35);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: var(--cream);
+      color: var(--ink);
+      font: 400 16px/1.5 var(--sans);
+    }
+
+    main {
+      display: grid;
+      grid-template-columns: 440px 1fr;
+      gap: 48px;
+      min-height: 100vh;
+      padding: 32px clamp(16px, 4vw, 64px);
+    }
+
+    .showcase {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 40px 16px;
+      border-radius: 24px;
+      background:
+        radial-gradient(40% 50% at 20% 30%, #F6C58A, transparent 70%),
+        radial-gradient(45% 55% at 80% 25%, #F2A98F, transparent 70%),
+        linear-gradient(#F4D9B9, #E9D6C6);
+    }
+
+    .phone {
+      width: min(340px, 100%);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 18px 16px;
+      border-radius: 30px;
+      background: rgba(252, 250, 245, .92);
+      box-shadow: 0 30px 70px -24px rgba(40, 28, 10, .5);
+      font-size: 13.5px;
+    }
+
+    .sent, .received {
+      max-width: 85%;
+      padding: 10px 14px;
+      transition: opacity .4s, transform .4s;
+    }
+
+    .sent {
+      align-self: flex-end;
+      background: var(--ink);
+      color: var(--cream);
+      border-radius: 18px 18px 5px 18px;
+    }
+
+    .received {
+      align-self: flex-start;
+      background: #fff;
+      box-shadow: var(--shadow);
+      border-radius: 18px 18px 18px 5px;
+    }
+
+    .chip {
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: #E3F2E5;
+      color: #1F6B34;
+      font-weight: 600;
+      font-size: 11px;
+    }
+
+    /* Hidden messages keep their space, so the phone does not change size */
+    .phone .waiting {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+
+    @media (max-width: 900px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    a {
+      color: inherit;
+    }
+
+    h1 {
+      margin: 32px 0 8px;
+      font: 400 44px/1.05 var(--serif);
+      letter-spacing: -.03em;
+    }
+
+    .lead {
+      color: var(--muted);
+    }
+
+    .card {
+      margin-top: 28px;
+      padding: 24px;
+      border-radius: 18px;
+      background: #fff;
+      box-shadow: var(--shadow);
+    }
+
+    label {
+      display: block;
+      margin-bottom: 18px;
+      font-weight: 500;
+      font-size: 14px;
+    }
+
+    input {
+      width: 100%;
+      margin-top: 6px;
+      padding: 12px 14px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      font: inherit;
+    }
+
+    small {
+      color: var(--muted);
+      font-weight: 400;
+    }
+
+    button {
+      width: 100%;
+      height: 52px;
+      border: 0;
+      border-radius: 999px;
+      background: var(--ink);
+      color: var(--cream);
+      font: 500 16px var(--sans);
+      cursor: pointer;
+    }
+
+    .error {
+      margin-bottom: 18px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: #FBE9E7;
+      color: #9B2C1F;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section>
+    <a href="/">← F.R.I.D.A.Y.</a>
+
+      <h1>Try for your brand</h1>
+      <p class="lead">Tell me about your brand and I’ll set up your account.</p>
+
+      <form class="card" method="post" action="/signup">
+        {% if error %}
+          <p class="error" role="alert">{{ error }}</p>
+        {% endif %}
+
+        <label>Email
+          <input type="email" name="email" value="{{ email }}" autocomplete="email" required>
+        </label>
+        <label>Password <small>(at least 8 characters)</small>
+          <input type="password" name="password" minlength="8" autocomplete="new-password" required>
+        </label>
+        <label>Brand name
+          <input type="text" name="brand_name" value="{{ brand_name }}" autocomplete="organization" required>
+        </label>
+        <label>Brand ID <small>(3 to 30: a-z, 0-9, _ or -)</small>
+          <input type="text" name="brand_id" value="{{ brand_id }}" pattern="[a-z0-9_\-]{3,30}" required>
+        </label>
+        <button type="submit">Try for your brand</button>
+      </form>
+    </section>
+
+    <div class="showcase" aria-hidden="true">
+      <div class="phone">
+        <div class="sent">Show me blue kurtas under ₹900</div>
+        <div class="received"><b>Indigo cotton kurta</b><br>₹799 · In stock</div>
+        <div class="sent">I’ll buy it</div>
+        <div class="received">Great. Where should I send it?</div>
+        <div class="sent">12 Lake Road, Hyderabad</div>
+        <div class="received">Order placed. Here is your payment link.</div>
+        <div class="received"><span class="chip">Payment received</span><br>Your order is confirmed.</div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const messages = document.querySelectorAll(".phone > div");
+    let shownCount = 0;
+
+    function hideMessages() {
+      for (const message of messages) {
+        message.classList.add("waiting");
+      }
+      shownCount = 0;
+    }
+
+    function showNextMessage() {
+      if (shownCount === messages.length) {
+        hideMessages();
+        return;
+      }
+      messages[shownCount].classList.remove("waiting");
+      shownCount = shownCount + 1;
+    }
+
+    // People who ask for less motion see the whole chat at once
+    const wantsLessMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!wantsLessMotion) {
+      hideMessages();
+      setInterval(showNextMessage, 1200);
+    }
+  </script>
+</body>
+</html>

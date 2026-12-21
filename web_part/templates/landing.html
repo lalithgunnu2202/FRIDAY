@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>F.R.I.D.A.Y. | I sell for your brand on Telegram</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400&display=swap" rel="stylesheet">
+  <script>
+    // Lets the CSS hide ".reveal" elements only when scripts can show them again
+    document.documentElement.classList.add("js");
+  </script>
+  <style>
+    :root {
+      --cream: #FCFAF5;
+      --paper: #FBF5EA;
+      --ink: #0F1E2E;
+      --muted: #645E57;
+      --line: rgba(15, 30, 46, .10);
+      --gold-light: #F7B844;
+      --gold-dark: #C68809;
+      --serif: "Newsreader", Georgia, serif;
+      --sans: "Inter", system-ui, sans-serif;
+      --shadow: 0 0 0 1px rgba(15, 30, 46, .06), 0 12px 32px -20px rgba(60, 40, 10, .35);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      background: var(--cream);
+      color: var(--ink);
+      font: 400 16px/1.5 var(--sans);
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    h1, h2, h3 {
+      font-family: var(--serif);
+      font-weight: 400;
+      letter-spacing: -.03em;
+    }
+
+    h1 {
+      font-size: clamp(48px, 6.2vw, 88px);
+      line-height: .95;
+    }
+
+    h2 {
+      font-size: clamp(36px, 4.2vw, 60px);
+      line-height: 1.04;
+    }
+
+    h3 {
+      font-size: 24px;
+      line-height: 1.1;
+    }
+
+    .gold {
+      background: linear-gradient(var(--gold-light), var(--gold-dark));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .lead {
+      font-size: 18px;
+      color: var(--muted);
+    }
+
+    .section {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 96px clamp(16px, 4vw, 64px) 0;
+    }
+
+    .section-head {
+      max-width: 760px;
+      margin: 0 auto 48px;
+      text-align: center;
+    }
+
+    .section-head p {
+      margin-top: 16px;
+    }
+
+    .button {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      height: 40px;
+      padding: 0 18px;
+      border-radius: 999px;
+      background: var(--ink);
+      color: var(--cream);
+      font-weight: 500;
+      font-size: 14px;
+      transition: transform .2s;
+    }
+
+    .button:hover {
+      transform: translateY(-1px);
+    }
+
+    .button-large {
+      height: 60px;
+      padding: 0 46px;
+      font-size: 18px;
+    }
+
+    .button-cream {
+      background: var(--cream);
+      color: var(--ink);
+    }
+
+    .nav {
+      position: fixed;
+      top: 14px;
+      left: 16px;
+      right: 16px;
+      z-index: 10;
+      max-width: 1240px;
+      margin: 0 auto;
+      height: 54px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 8px 0 20px;
+      border-radius: 999px;
+    }
+
+    .nav.scrolled {
+      background: rgba(252, 250, 245, .82);
+      backdrop-filter: blur(14px);
+      box-shadow: 0 0 0 1px var(--line), 0 8px 24px -12px rgba(15, 30, 46, .2);
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      font-size: 19px;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 24px;
+      font-size: 14.5px;
+    }
+
+    .hero {
+      padding: 150px 16px 0;
+      text-align: center;
+    }
+
+    .hero .lead {
+      max-width: 580px;
+      margin: 24px auto 36px;
+    }
+
+    .proof {
+      margin-top: 26px;
+      font-weight: 500;
+      font-size: 13px;
+    }
+
+    .showcase {
+      max-width: 1240px;
+      margin: 56px auto 0;
+      padding: 0 16px;
+    }
+
+    .showcase-panel {
+      display: flex;
+      justify-content: center;
+      padding: 60px 16px;
+      border-radius: 24px;
+      background:
+        radial-gradient(40% 50% at 20% 30%, #F6C58A, transparent 70%),
+        radial-gradient(45% 55% at 80% 25%, #F2A98F, transparent 70%),
+        linear-gradient(#F4D9B9, #E9D6C6);
+    }
+
+    .phone {
+      width: min(340px, 100%);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 18px 16px;
+      border-radius: 30px;
+      background: rgba(252, 250, 245, .92);
+      box-shadow: 0 30px 70px -24px rgba(40, 28, 10, .5);
+      font-size: 13.5px;
+    }
+
+    .sent, .received {
+      max-width: 85%;
+      padding: 10px 14px;
+    }
+
+    .sent {
+      align-self: flex-end;
+      background: var(--ink);
+      color: var(--cream);
+      border-radius: 18px 18px 5px 18px;
+    }
+
+    .received {
+      align-self: flex-start;
+      background: #fff;
+      box-shadow: var(--shadow);
+      border-radius: 18px 18px 18px 5px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+
+    .card {
+      background: #fff;
+      border-radius: 18px;
+      padding: 6px;
+      box-shadow: var(--shadow);
+    }
+
+    .stage {
+      height: 170px;
+      overflow: hidden;
+      padding: 28px 0 0 18px;
+      border-radius: 14px;
+    }
+
+    .butter { background: linear-gradient(160deg, #F8E7A8, #F1D27A); }
+    .peach { background: linear-gradient(160deg, #F7D9B8, #EFC29A); }
+    .sky { background: linear-gradient(160deg, #CFE0F2, #B7CDE8); }
+    .blush { background: linear-gradient(160deg, #F2D3CC, #E7B9B0); }
+    .sage { background: linear-gradient(160deg, #D9E4CF, #C3D4B6); }
+    .sand { background: linear-gradient(160deg, #EDE1CF, #DCCBB0); }
+
+    .mockup {
+      height: 100%;
+      padding: 14px;
+      border-radius: 14px 0 0 0;
+      background: #fff;
+      box-shadow: 0 12px 30px -16px rgba(40, 28, 10, .4);
+      font-size: 13px;
+    }
+
+    .mockup-title {
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 0;
+    }
+
+    .chip {
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 11px;
+    }
+
+    .chip-green { color: #1F6B34; background: #E3F2E5; }
+    .chip-gold { color: #7A4E04; background: #FDF3D7; }
+    .chip-blue { color: #1D55B8; background: #E4EEFD; }
+
+    .card-body {
+      padding: 16px 10px 14px;
+    }
+
+    .card-body p, .step p {
+      margin-top: 8px;
+      font-size: 14.5px;
+      color: var(--muted);
+    }
+
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 40px;
+      max-width: 1040px;
+      margin: 0 auto;
+    }
+
+    .step-number {
+      width: 48px;
+      height: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 18px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 0 0 1px var(--line);
+      font: 400 24px var(--serif);
+    }
+
+    .faq {
+      max-width: 760px;
+      margin: 0 auto;
+    }
+
+    .faq details {
+      border-bottom: 1px solid var(--line);
+      padding: 22px 0;
+    }
+
+    .faq summary {
+      cursor: pointer;
+      font-weight: 500;
+      font-size: 17px;
+    }
+
+    .faq p {
+      margin-top: 12px;
+      color: var(--muted);
+    }
+
+    .closing {
+      margin-top: 96px;
+      padding: 120px 24px;
+      border-radius: 24px 24px 0 0;
+      text-align: center;
+      color: var(--cream);
+      background:
+        radial-gradient(80% 60% at 50% 115%, rgba(247, 184, 68, .5), transparent 70%),
+        linear-gradient(#0B1622, #12233A 55%, #1F3043);
+    }
+
+    .closing .lead {
+      color: rgba(252, 250, 245, .75);
+      margin: 18px auto 34px;
+    }
+
+    footer {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 32px clamp(16px, 4vw, 64px);
+      background: var(--ink);
+      color: rgba(252, 250, 245, .7);
+      font-size: 14px;
+    }
+
+    .js .reveal {
+      opacity: 0;
+      transform: translateY(16px);
+      transition: opacity .7s, transform .7s;
+    }
+
+    .js .reveal.visible {
+      opacity: 1;
+      transform: none;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+
+      .js .reveal {
+        opacity: 1;
+        transform: none;
+        transition: none;
+      }
+    }
+
+    @media (max-width: 1024px) {
+      .grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    @media (max-width: 720px) {
+      .grid, .steps {
+        grid-template-columns: 1fr;
+      }
+
+      .nav-links {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <header class="nav" id="nav">
+    <a class="logo" href="#">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0F1E2E" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <path d="M4 5h16v11H10l-5 4v-4H4z"/>
+        <path d="M9 10.5h6"/>
+      </svg>
+      F.R.I.D.A.Y.
+    </a>
+    <nav class="nav-links">
+      <a href="#work">What I do</a>
+      <a href="#how">How it works</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <a class="button" href="/login">Log in</a>
+  </header>
+
+  <main>
+    <section class="hero">
+      <h1 class="reveal">Your shop is open.<br><span class="gold">I’ll take the orders.</span></h1>
+      <p class="lead reveal">I’m F.R.I.D.A.Y. I chat with your customers on Telegram, show them your products, take their orders and collect payment through Razorpay.</p>
+      <a class="button button-large reveal" href="/signup">Try for your brand <span aria-hidden="true">→</span></a>
+      <p class="proof reveal">Your own Telegram bot • Your own Razorpay account • Your own data</p>
+    </section>
+
+    <div class="showcase reveal">
+      <div class="showcase-panel">
+        <div class="phone">
+          <div class="sent">Show me blue kurtas under ₹900</div>
+          <div class="received"><b>Indigo cotton kurta</b><br>₹799 · In stock</div>
+          <div class="sent">I’ll buy it</div>
+          <div class="received">Great. Where should I send it?</div>
+          <div class="sent">12 Lake Road, Hyderabad</div>
+          <div class="received">Order placed. Here is your payment link.</div>
+          <div class="received"><span class="chip chip-green">Payment received</span><br>Your order is confirmed.</div>
+        </div>
+      </div>
+    </div>
+
+    <section class="section" id="work">
+      <div class="section-head reveal">
+        <h2>I handle the sale, start to finish.</h2>
+        <p class="lead">Your customers type what they want in plain words. I take it from there.</p>
+      </div>
+      <div class="grid">
+        <article class="card reveal">
+          <div class="stage butter">
+            <div class="mockup">
+              <div class="mockup-title">Kurtas under ₹900</div>
+              <div class="row">Indigo cotton <b>₹799</b></div>
+              <div class="row">Sky linen <b>₹870</b></div>
+            </div>
+          </div>
+          <div class="card-body">
+            <h3>Product finder</h3>
+            <p>I search your catalogue and answer follow-up questions about what I showed.</p>
+          </div>
+        </article>
+
+        <article class="card reveal">
+          <div class="stage peach">
+            <div class="mockup">
+              <div class="mockup-title">Confirm your order</div>
+              <div class="row">Indigo cotton kurta <b>₹799</b></div>
+              <div class="row"><span class="chip chip-blue">Waiting for a yes</span></div>
+            </div>
+          </div>
+          <div class="card-body">
+            <h3>Order taker</h3>
+            <p>I ask for a clear yes and a delivery address before I create any order.</p>
+          </div>
+        </article>
+
+        <article class="card reveal">
+          <div class="stage sky">
+            <div class="mockup">
+              <div class="mockup-title">Payment link</div>
+              <div class="row">Order total <b>₹799</b></div>
+              <div class="row"><span class="chip chip-green">Verified by Razorpay</span></div>
+            </div>
+          </div>
+          <div class="card-body">
+            <h3>Payment checker</h3>
+            <p>I confirm an order only when Razorpay says it is paid, never because someone typed “paid”.</p>
+          </div>
+        </article>
+
+        <article class="card reveal">
+          <div class="stage blush">
+            <div class="mockup">
+              <div class="mockup-title">Your orders</div>
+              <div class="row">Indigo kurta <span class="chip chip-green">Paid</span></div>
+              <div class="row">Canvas tote <span class="chip chip-gold">Unpaid</span></div>
+            </div>
+          </div>
+          <div class="card-body">
+            <h3>Order keeper</h3>
+            <p>Customers can see their paid and unpaid orders right in the chat.</p>
+          </div>
+        </article>
+
+        <article class="card reveal">
+          <div class="stage sage">
+            <div class="mockup">
+              <div class="mockup-title">Cancel an order</div>
+              <div class="row">Canvas tote <span class="chip chip-gold">Cancelled</span></div>
+              <div class="row">Payment link closed</div>
+            </div>
+          </div>
+          <div class="card-body">
+            <h3>Canceller</h3>
+            <p>I cancel unpaid orders on request and close their payment links.</p>
+          </div>
+        </article>
+
+        <article class="card reveal">
+          <div class="stage sand">
+            <div class="mockup">
+              <div class="mockup-title">Stock</div>
+              <div class="row">Indigo cotton kurta <b>11 left</b></div>
+              <div class="row"><span class="chip chip-blue">Updated after payment</span></div>
+            </div>
+          </div>
+          <div class="card-body">
+            <h3>Stock counter</h3>
+            <p>Each confirmed payment takes one item off your stock.</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="how">
+      <div class="section-head reveal">
+        <h2>Three steps to your first order.</h2>
+      </div>
+      <div class="steps">
+        <div class="step reveal">
+          <div class="step-number">1</div>
+          <h3>Bring your brand</h3>
+          <p>Share your Telegram bot and Razorpay keys. They are stored encrypted.</p>
+        </div>
+        <div class="step reveal">
+          <div class="step-number">2</div>
+          <h3>Add your products</h3>
+          <p>Your catalogue lives in your own database, apart from other brands.</p>
+        </div>
+        <div class="step reveal">
+          <div class="step-number">3</div>
+          <h3>Let customers chat</h3>
+          <p>I reply to them on your bot and take orders while you work.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="faq">
+      <div class="section-head reveal">
+        <h2>Questions brands ask me.</h2>
+      </div>
+      <div class="faq reveal">
+        <details>
+          <summary>Where do my customers talk to you?</summary>
+          <p>On Telegram, through a bot that belongs to your brand.</p>
+        </details>
+        <details>
+          <summary>Who receives the money?</summary>
+          <p>You do. Payment links are created with your own Razorpay account.</p>
+        </details>
+        <details>
+          <summary>What if a customer says they paid but did not?</summary>
+          <p>The order stays unpaid until Razorpay confirms the payment.</p>
+        </details>
+        <details>
+          <summary>How is my usage counted?</summary>
+          <p>Your brand has credits, and replies that use the AI model spend them.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <section class="closing">
+    <h2 class="reveal">Put me to work.</h2>
+    <p class="lead reveal">Your customers are already chatting. Let them buy there too.</p>
+    <a class="button button-large button-cream reveal" href="/login">Log in <span aria-hidden="true">→</span></a>
+  </section>
+
+  <footer>
+    <span>F.R.I.D.A.Y.</span>
+    <span>Flexible Recommendation Intelligence with Digital Assisted paYments</span>
+  </footer>
+
+  <script>
+    const nav = document.getElementById("nav");
+
+    function updateNav() {
+      nav.classList.toggle("scrolled", window.scrollY > 20);
+    }
+
+    function showWhenOnScreen(entries, observer) {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("visible");
+          observer.unobserve(entry.target);
+        }
+      }
+    }
+
+    updateNav();
+    window.addEventListener("scroll", updateNav);
+
+    const observer = new IntersectionObserver(showWhenOnScreen, { threshold: 0.12 });
+    for (const element of document.querySelectorAll(".reveal")) {
+      observer.observe(element);
+    }
+  </script>
+</body>
+</html>

@@ -124,7 +124,8 @@ async def stop_bot(application: Application) -> None:
 
 async def sync_bots(running: dict) -> None:
     """Start bots for new merchants, restart changed tokens, stop removed merchants."""
-    merchants = list_merchants()
+    # A merchant who has only signed up has no bot token yet
+    merchants = [merchant for merchant in list_merchants() if merchant.get("bot_token")]
     current_ids = [merchant["merchant_id"] for merchant in merchants]
 
     for merchant in merchants:
