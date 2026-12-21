@@ -1,0 +1,41 @@
+{% extends "app_base.html" %}
+
+{% block title %}Credits{% endblock %}
+
+{% block content %}
+    <style>
+      .credits-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 48px;
+        min-height: 100%;
+      }
+
+      @media (max-width: 1000px) {
+        .credits-layout {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+
+    <div class="credits-layout">
+      <section>
+        <h1>Credits</h1>
+        <p class="lead">Your bot uses credits each time it replies to a customer.</p>
+
+        {% if status == "out_of_credits" %}
+          <p class="error" role="alert">You are out of credits, so your bot has stopped replying.</p>
+        {% elif status != "active" %}
+          <p class="error" role="alert">Your account is not active, so your bot is not replying.</p>
+        {% endif %}
+
+        <div class="card">
+          <h2>Available credits</h2>
+          <p style="font: 400 56px/1.1 var(--serif)">{{ "%.2f"|format(credits) }}</p>
+          <p class="hint">Account status: {{ status.replace("_", " ") }}</p>
+        </div>
+      </section>
+
+      {% include "chat_demo.html" %}
+    </div>
+{% endblock %}

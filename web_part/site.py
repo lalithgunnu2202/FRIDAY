@@ -239,6 +239,18 @@ def show_dashboard() -> Response:
     return render_private_page("dashboard.html", merchant)
 
 
+@app.route("/credits")
+def show_credits() -> Response:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return redirect(url_for("login"))
+
+    # The last reply can cost more than what was left, so the stored balance can be below zero
+    credits = max(merchant.get("credits", 0), 0)
+    status = merchant.get("status", "")
+    return render_private_page("credits.html", merchant, credits=credits, status=status)
+
+
 @app.route("/settings")
 def show_settings() -> Response:
     merchant = find_logged_in_merchant()
