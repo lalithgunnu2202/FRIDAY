@@ -1,6 +1,7 @@
 import os
 import re
 
+from cryptography.fernet import Fernet
 from dotenv import load_dotenv
 from flask import Flask, make_response, redirect, render_template, request, session, url_for
 from flask_wtf.csrf import CSRFProtect
@@ -34,6 +35,16 @@ BRAND_ID_PATTERN = re.compile(r"[a-z0-9_-]{3,30}")
 EMAIL_PATTERN = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 # A brand ID becomes a database name, so it must not point at MongoDB's own or ours
 RESERVED_DB_NAMES = ["admin", "local", "config", PLATFORM_DB.lower()]
+
+# Same names as SECRET_FIELDS in src/merchants.py, which the bot reads
+RAZORPAY_FIELDS = ["razorpay_key_id", "razorpay_key_secret", "webhook_secret"]
+SECRET_FIELDS = ["bot_token"] + RAZORPAY_FIELDS
+# The shape BotFather gives: digits, a colon, then the secret part
+BOT_TOKEN_PATTERN = re.compile(r"\d+:[A-Za-z0-9_-]{30,}")
+SAVED_MESSAGES = {
+    "bot_token": "Bot token saved.",
+    "razorpay": "Razorpay credentials saved.",
+}
 
 
 def get_merchants() -> Collection:
@@ -104,6 +115,60 @@ def find_merchant_by_login(email: str, password: str) -> dict | None:
     return merchant
 
 
+def encrypt(text: str) -> str:
+    # Same key as src/merchants.py; copied here because web_part cannot import from src
+    key = os.getenv("MERCHANT_ENCRYPTION_KEY")
+    if not key:
+        raise RuntimeError("MERCHANT_ENCRYPTION_KEY is not set in web_part/.env")
+    token = Fernet(key.encode()).encrypt(text.encode())
+    return token.decode()
+
+
+def save_secrets(merchant_id: str, secrets: dict) -> None:
+    encrypted = {}
+    for field, value in secrets.items():
+        encrypted[field] = encrypt(value)
+    get_merchants().update_one({"merchant_id": merchant_id}, {"$set": encrypted})
+
+
+def find_logged_in_merchant() -> dict | None:
+    merchant_id = session.get("merchant_id")
+    if merchant_id is None:
+        return None
+
+    merchant = get_merchants().find_one({"merchant_id": merchant_id})
+    if merchant is None:
+        session.clear()
+    return merchant
+
+
+def render_private_page(template: str, merchant: dict, **values: object) -> Response:
+    page = render_template(template, brand_name=merchant["brand_name"], **values)
+    response = make_response(page)
+    # Stops the Back button from showing the page after logout
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def render_settings(merchant: dict, error: str = "", message: str = "") -> Response:
+    # Only yes/no goes to the page, so a secret is never sent back to the browser
+    is_saved = {}
+    for field in SECRET_FIELDS:
+        is_saved[field] = bool(merchant.get(field))
+    # webhook.py is hosted apart from this site, so its public address has to be configured
+    webhook_base_url = os.getenv("WEBHOOK_BASE_URL", "").rstrip("/")
+    webhook_url = f"{webhook_base_url}/razorpay/webhook/{merchant['merchant_id']}"
+
+    return render_private_page(
+        "settings.html",
+        merchant,
+        is_saved=is_saved,
+        webhook_url=webhook_url,
+        error=error,
+        message=message,
+    )
+
+
 @app.route("/")
 def show_landing_page() -> str:
     return render_template("landing.html")
@@ -158,21 +223,55 @@ def logout() -> Response:
 
 
 @app.route("/dashboard")
-def show_dashboard() -> str | Response:
-    merchant_id = session.get("merchant_id")
-    if merchant_id is None:
-        return redirect(url_for("login"))
-
-    merchant = get_merchants().find_one({"merchant_id": merchant_id})
+def show_dashboard() -> Response:
+    merchant = find_logged_in_merchant()
     if merchant is None:
-        session.clear()
+        return redirect(url_for("login"))
+    return render_private_page("dashboard.html", merchant)
+
+
+@app.route("/settings")
+def show_settings() -> Response:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
         return redirect(url_for("login"))
 
-    page = render_template("dashboard.html", brand_name=merchant["brand_name"])
-    response = make_response(page)
-    # Stops the Back button from showing the dashboard after logout
-    response.headers["Cache-Control"] = "no-store"
-    return response
+    message = SAVED_MESSAGES.get(request.args.get("saved", ""), "")
+    return render_settings(merchant, message=message)
+
+
+@app.route("/settings/bot-token", methods=["POST"])
+def save_bot_token() -> Response:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return redirect(url_for("login"))
+
+    bot_token = request.form.get("bot_token", "").strip()
+    if not BOT_TOKEN_PATTERN.fullmatch(bot_token):
+        return render_settings(merchant, error="That is not a valid bot token. Copy it from BotFather.")
+
+    save_secrets(merchant["merchant_id"], {"bot_token": bot_token})
+    return redirect(url_for("show_settings", saved="bot_token"))
+
+
+@app.route("/settings/razorpay", methods=["POST"])
+def save_razorpay() -> Response:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return redirect(url_for("login"))
+
+    # A blank box keeps the saved value, so only filled ones are written
+    secrets = {}
+    for field in RAZORPAY_FIELDS:
+        value = request.form.get(field, "").strip()
+        if value:
+            secrets[field] = value
+
+    if not secrets:
+        return render_settings(merchant, error="Enter at least one Razorpay value.")
+
+    save_secrets(merchant["merchant_id"], secrets)
+    return redirect(url_for("show_settings", saved="razorpay"))
 
 
 if __name__ == "__main__":

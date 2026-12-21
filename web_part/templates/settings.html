@@ -1,0 +1,43 @@
+{% extends "app_base.html" %}
+
+{% block title %}Brand settings{% endblock %}
+
+{% block content %}
+    <h1>Brand settings</h1>
+    <p class="lead">Saved values stay hidden. Type a new value only to replace one.</p>
+
+    {% if error %}
+      <p class="error" role="alert">{{ error }}</p>
+    {% endif %}
+    {% if message %}
+      <p class="success" role="status">{{ message }}</p>
+    {% endif %}
+
+    <form class="card" method="post" action="/settings/bot-token">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <h2>Telegram bot</h2>
+      <label>Bot token
+        <input type="password" name="bot_token" placeholder="{{ '********' if is_saved.bot_token }}" autocomplete="new-password" required>
+      </label>
+      <button type="submit">Save bot token</button>
+    </form>
+
+    <form class="card" method="post" action="/settings/razorpay">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <h2>Razorpay</h2>
+      <p><b>Webhook URL</b></p>
+      <p style="overflow-wrap: anywhere">{{ webhook_url }}</p>
+      <p class="lead">Add this in Razorpay under Webhooks, with the <code>payment.captured</code> event and the same webhook secret.</p>
+      <br>
+      <label>Key ID
+        <input type="password" name="razorpay_key_id" placeholder="{{ '********' if is_saved.razorpay_key_id }}" autocomplete="new-password">
+      </label>
+      <label>Key secret
+        <input type="password" name="razorpay_key_secret" placeholder="{{ '********' if is_saved.razorpay_key_secret }}" autocomplete="new-password">
+      </label>
+      <label>Webhook secret
+        <input type="password" name="webhook_secret" placeholder="{{ '********' if is_saved.webhook_secret }}" autocomplete="new-password">
+      </label>
+      <button type="submit">Save Razorpay credentials</button>
+    </form>
+{% endblock %}
