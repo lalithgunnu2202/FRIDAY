@@ -19,11 +19,25 @@
       font: 400 44px/1.1 "Newsreader", Georgia, serif;
       letter-spacing: -.03em;
     }
+
+    button {
+      padding: 12px 24px;
+      border: 0;
+      border-radius: 999px;
+      background: #0F1E2E;
+      color: #FCFAF5;
+      font: inherit;
+      cursor: pointer;
+    }
   </style>
 </head>
 <body>
   <main>
     <h1>Welcome, {{ brand_name }}.</h1>
+    <form method="post" action="/logout">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit">Log out</button>
+    </form>
   </main>
 </body>
 </html>

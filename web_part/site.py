@@ -2,11 +2,12 @@ import os
 import re
 
 from dotenv import load_dotenv
-from flask import Flask, redirect, render_template, request, session, url_for
+from flask import Flask, make_response, redirect, render_template, request, session, url_for
+from flask_wtf.csrf import CSRFProtect
 from pymongo import MongoClient
 from pymongo.collection import Collection
 from pymongo.errors import DuplicateKeyError
-from werkzeug.security import generate_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.wrappers import Response
 
 load_dotenv()
@@ -16,6 +17,9 @@ app = Flask(__name__)
 app.secret_key = os.getenv("FLASK_SECRET_KEY")
 if not app.secret_key:
     raise RuntimeError("FLASK_SECRET_KEY is not set in web_part/.env")
+
+# Rejects any POST that does not carry the token from our own form
+csrf = CSRFProtect(app)
 
 # One client for the whole process: it keeps its own connection pool
 mongo_client = MongoClient(os.getenv("MONGO_URI"), serverSelectionTimeoutMS=5000)
@@ -90,6 +94,16 @@ def save_merchant(email: str, password: str, brand_name: str, brand_id: str) -> 
     return ""
 
 
+def find_merchant_by_login(email: str, password: str) -> dict | None:
+    """Return the merchant if the email and password match, else None."""
+    merchant = get_merchants().find_one({"email": email})
+    if merchant is None:
+        return None
+    if not check_password_hash(merchant["password_hash"], password):
+        return None
+    return merchant
+
+
 @app.route("/")
 def show_landing_page() -> str:
     return render_template("landing.html")
@@ -120,18 +134,45 @@ def signup() -> str | Response:
     return redirect(url_for("show_dashboard"))
 
 
+@app.route("/login", methods=["GET", "POST"])
+def login() -> str | Response:
+    if request.method == "GET":
+        return render_template("login.html")
+
+    email = request.form.get("email", "").strip().lower()
+    password = request.form.get("password", "")
+
+    merchant = find_merchant_by_login(email, password)
+    if merchant is None:
+        # One message for both cases, so nobody can find out which emails are registered
+        return render_template("login.html", error="Wrong email or password.", email=email)
+
+    session["merchant_id"] = merchant["merchant_id"]
+    return redirect(url_for("show_dashboard"))
+
+
+@app.route("/logout", methods=["POST"])
+def logout() -> Response:
+    session.clear()
+    return redirect(url_for("login"))
+
+
 @app.route("/dashboard")
 def show_dashboard() -> str | Response:
     merchant_id = session.get("merchant_id")
     if merchant_id is None:
-        return redirect(url_for("signup"))
+        return redirect(url_for("login"))
 
     merchant = get_merchants().find_one({"merchant_id": merchant_id})
     if merchant is None:
         session.clear()
-        return redirect(url_for("signup"))
+        return redirect(url_for("login"))
 
-    return render_template("dashboard.html", brand_name=merchant["brand_name"])
+    page = render_template("dashboard.html", brand_name=merchant["brand_name"])
+    response = make_response(page)
+    # Stops the Back button from showing the dashboard after logout
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 if __name__ == "__main__":

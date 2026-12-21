@@ -11,3 +11,4 @@ langsmith
 fastapi
 uvicorn
 cryptography
+Flask-WTF
