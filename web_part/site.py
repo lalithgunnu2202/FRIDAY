@@ -6,7 +6,7 @@ import requests
 from bson import ObjectId
 from cryptography.fernet import Fernet, InvalidToken
 from dotenv import load_dotenv
-from flask import Flask, make_response, redirect, render_template, request, session, url_for
+from flask import Flask, jsonify, make_response, redirect, render_template, request, session, url_for
 from flask_wtf.csrf import CSRFProtect
 from pymongo import MongoClient
 from pymongo.collection import Collection
@@ -16,6 +16,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.wrappers import Response
 
 import catalog
+import chats
 import credit_payments
 import orders
 from notify import send_telegram_message
@@ -560,7 +561,10 @@ def notify_customer(merchant: dict, order: dict, event: str) -> bool:
         return False
 
     text = orders.make_customer_message(order, get_products(merchant), event)
-    return send_telegram_message(bot_token, chat_id, text)
+    sent = send_telegram_message(bot_token, chat_id, text)
+    if sent and order.get("user_id"):
+        chats.save_message(mongo_client[merchant["db_name"]], order["user_id"], text)
+    return sent
 
 
 @app.route("/orders")
@@ -640,6 +644,37 @@ def update_order_tracking(order_id: str) -> Response:
     order = orders.change_tracking(get_orders(merchant), order_id, courier_name, tracking_number)
     result = notify_and_describe(merchant, order, "tracking")
     return redirect(url_for("show_orders", page=page_number, result=result))
+
+
+@app.route("/chats")
+def show_chats() -> Response:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return redirect(url_for("login"))
+
+    chats.create_indexes(mongo_client[merchant["db_name"]])
+    return render_private_page("chats.html", merchant)
+
+
+# Called by static/chats.js every few seconds
+@app.route("/chats/updates")
+def show_chat_updates() -> Response | tuple[str, int]:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return LOGIN_AGAIN, 401
+
+    # The database comes from the logged-in merchant, so another brand's chat cannot be asked for
+    db = mongo_client[merchant["db_name"]]
+    user_id = request.args.get("user_id", "")
+
+    messages = []
+    if user_id:
+        messages = chats.list_messages(db, user_id, request.args.get("after", ""))
+
+    response = jsonify(chats=chats.list_chats(db), messages=messages)
+    # Customer messages should not be kept by shared browsers or proxies
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.errorhandler(RequestEntityTooLarge)

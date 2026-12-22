@@ -6,12 +6,25 @@ from telegram.ext import Application, CommandHandler, MessageHandler, filters, C
 import asyncio
 
 from sales_agent import agent
-from dependencies import make_user_id
+from dependencies import make_user_id, save_message
 from merchants import can_serve, list_merchants, read_secret
 
 load_dotenv()
 
 RELOAD_SECONDS = 60
+
+async def save_customer_message(update: Update, user_id: str, text: str):
+    name = update.effective_user.full_name
+    # In a thread, so a slow database does not freeze every merchant's bot
+    await asyncio.to_thread(save_message, user_id, "customer", text, None, name)
+
+async def reply_and_save(update: Update, user_id: str, text: str, parse_mode: str | None = None):
+    await update.message.reply_text(text, parse_mode=parse_mode)
+    await asyncio.to_thread(save_message, user_id, "bot", text)
+
+def find_user_id(update: Update, context: ContextTypes.DEFAULT_TYPE) -> str:
+    merchant_id = context.application.bot_data["merchant_id"]
+    return make_user_id(merchant_id, update.effective_user.id)
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Send a welcome message when /start is issued."""
@@ -28,7 +41,9 @@ Available commands:
 
 Just send me a message and I'll respond!
     """
-    await update.message.reply_text(welcome_text)
+    user_id = find_user_id(update, context)
+    await save_customer_message(update, user_id, update.message.text)
+    await reply_and_save(update, user_id, welcome_text)
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Send help message."""
@@ -41,27 +56,33 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
    /help - This message
    Else Type any message i can handle it
     """
-    await update.message.reply_text(help_text, parse_mode='Markdown')
+    user_id = find_user_id(update, context)
+    await save_customer_message(update, user_id, update.message.text)
+    await reply_and_save(update, user_id, help_text, parse_mode='Markdown')
 
 
 
-async def send_reply(update: Update, reply: list):
+async def send_reply(update: Update, user_id: str, reply: list):
     """Send one reply: [text] or [text, image_url]."""
     if len(reply) == 2:
         await update.message.reply_photo(photo=reply[1], caption=reply[0])
+        await asyncio.to_thread(save_message, user_id, "bot", reply[0], reply[1])
     elif len(reply) == 1:
-        await update.message.reply_text(reply[0])
+        await reply_and_save(update, user_id, reply[0])
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE, text=None):
     user_text = text or update.message.text
     merchant_id = context.application.bot_data["merchant_id"]
 
+    user_id = find_user_id(update, context)
+    # Saved before the reply is worked out, so the admin sees it straight away
+    await save_customer_message(update, user_id, user_text)
+
     # Checked on every message, so a merchant with no credits stops at once
     if not can_serve(merchant_id):
-        await update.message.reply_text("Sorry, this service is temporarily unavailable.")
+        await reply_and_save(update, user_id, "Sorry, this service is temporarily unavailable.")
         return
 
-    user_id = make_user_id(merchant_id, update.effective_user.id)
     # Show "typing" indicator
     await update.message.chat.send_action(action="typing")
     try:
@@ -77,13 +98,13 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE, tex
             replies = [response]
 
         for reply in replies:
-            await send_reply(update, reply)
+            await send_reply(update, user_id, reply)
 
     except Exception as e:
         # Details stay in the server log; the customer only sees a generic message
         print(f"Error while handling message: {e}")
         error_msg = "Something went wrong. Please try again with a different request."
-        await update.message.reply_text(error_msg)
+        await reply_and_save(update, user_id, error_msg)
 
 async def error_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Log errors."""

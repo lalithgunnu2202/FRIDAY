@@ -5,7 +5,7 @@ import re
 from dotenv import load_dotenv
 from pymongo import MongoClient
 from pymongo.collection import Collection
-from pymongo.errors import DuplicateKeyError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 import uuid
 from typing_extensions import Annotated, TypedDict
 from langgraph.graph.message import add_messages
@@ -143,6 +143,32 @@ def split_user_id(user_id: str) -> tuple[str, str]:
 def get_merchant_id(user_id: str) -> str:
     merchant_id, _ = split_user_id(user_id)
     return merchant_id
+
+
+CHAT_PREVIEW_LENGTH = 80
+
+
+@no_trace
+def save_message(
+    user_id: str, sender: str, text: str, image_url: Optional[str] = None, name: Optional[str] = None
+) -> None:
+    """Keep a copy of one chat message for the admin's Chats page. sender is "customer" or "bot"."""
+    now = datetime.now(timezone.utc)
+    message = {"user_id": user_id, "sender": sender, "text": text, "created_at": now}
+    if image_url:
+        message["image_url"] = image_url
+
+    # One small record per customer, so the chat list never has to scan all messages
+    summary = {"last_text": text[:CHAT_PREVIEW_LENGTH], "updated_at": now}
+    if name:
+        summary["name"] = name
+
+    try:
+        collection_for(user_id, "chat-messages").insert_one(message)
+        collection_for(user_id, "chats").update_one({"_id": user_id}, {"$set": summary}, upsert=True)
+    except (PyMongoError, ValueError) as e:
+        # A missing copy must not stop the customer from getting a reply
+        print(f"ERROR: Could not save a chat message: {type(e).__name__}")
 
 
 class MemoryManager:

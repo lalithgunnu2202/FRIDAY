@@ -1,0 +1,85 @@
+{% extends "app_base.html" %}
+
+{% block title %}Chats{% endblock %}
+
+{% block content %}
+  <style>
+    /* The list and the open chat fill the screen and scroll on their own */
+    main { padding: 0; min-width: 0; }
+    .chat-page { display: grid; grid-template-columns: 280px 1fr; height: 100vh; }
+    .chat-column { overflow-y: auto; border-right: 1px solid var(--line); }
+    .chat-column h1 { padding: 24px 16px 8px; font-size: 32px; }
+    .chat-column > p { padding: 0 16px; }
+
+    /* app_base.html draws buttons as colored pills, a list row needs to be plain */
+    .chat-row {
+      display: block;
+      width: 100%;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--line);
+      border-radius: 0;
+      background: none;
+      color: var(--ink);
+      text-align: left;
+    }
+    .chat-row.open { background: var(--tint-neutral); }
+    .chat-row span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+    .chat-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+    #chat-intro { margin: auto; width: 100%; padding: 24px; }
+    #chat-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+    /* An id selector would otherwise win over the hidden attribute */
+    #chat-view[hidden] { display: none; }
+    #chat-name { margin: 0; padding: 16px 24px; border-bottom: 1px solid var(--line); }
+
+    .message-list {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      gap: 8px;
+      overflow-y: auto;
+      padding: 24px;
+      background: var(--panel);
+    }
+    .bubble {
+      max-width: min(70%, 520px);
+      padding: 8px 14px;
+      border-radius: 18px;
+      /* Keeps the line breaks of the bot's replies */
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-size: 14px;
+    }
+    .from-customer { align-self: flex-start; background: var(--surface); box-shadow: var(--shadow); border-bottom-left-radius: 5px; }
+    .from-bot { align-self: flex-end; background: var(--accent); color: var(--on-accent); border-bottom-right-radius: 5px; }
+    .bubble img { display: block; max-width: 100%; max-height: 260px; margin-bottom: 8px; border-radius: 12px; }
+    .bubble time { display: block; font-size: 11px; text-align: right; opacity: .7; }
+    #chat-problem { margin: 8px 16px; }
+
+    @media (max-width: 700px) {
+      .chat-page { grid-template-columns: 1fr; grid-template-rows: 40vh 80vh; height: auto; }
+      .chat-column { border-right: 0; border-bottom: 1px solid var(--line); }
+    }
+  </style>
+
+  <div class="chat-page">
+    <section class="chat-column">
+      <h1>Chats</h1>
+      <p class="error" id="chat-problem" role="alert" hidden></p>
+      <p class="lead" id="no-chats" hidden>No chats yet. New messages to your bot show up here.</p>
+      <div id="chat-list"></div>
+    </section>
+
+    <section class="chat-pane">
+      <div id="chat-intro">
+        {% include "chat_demo.html" %}
+      </div>
+      <div id="chat-view" hidden>
+        <h2 id="chat-name"></h2>
+        <div class="message-list" id="message-list"></div>
+      </div>
+    </section>
+  </div>
+
+  <script src="{{ url_for('static', filename='chats.js') }}"></script>
+{% endblock %}

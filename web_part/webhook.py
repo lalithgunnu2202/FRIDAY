@@ -8,6 +8,7 @@ import urllib.parse
 from cryptography.fernet import Fernet
 from dotenv import load_dotenv
 
+import chats
 import credit_payments
 from notify import send_telegram_message
 
@@ -58,7 +59,7 @@ def clear_pay_flow(db_name: str, user_id: str) -> None:
     memory.update_one({"user_id": user_id}, {"$set": {"pay_flow_active": False}})
 
 
-def notify_payment_received(order: dict, bot_token: str) -> None:
+def notify_payment_received(db_name: str, order: dict, bot_token: str) -> None:
     chat_id = order.get("chat_id")
     if not chat_id:
         print(f"WARNING: Order {order.get('order_id')} has no chat_id, cannot notify.")
@@ -71,6 +72,10 @@ def notify_payment_received(order: dict, bot_token: str) -> None:
     sent = send_telegram_message(bot_token, chat_id, text)
     if not sent:
         print(f"WARNING: Could not notify user for order {order['order_id']}.")
+        return
+
+    if order.get("user_id"):
+        chats.save_message(mongo_client[db_name], order["user_id"], text)
 
 
 def reduce_stock(db_name: str, prod_id: str) -> None:
@@ -138,7 +143,7 @@ def razorpay_webhook(merchant_id: str):
         reduce_stock(db_name, order.get("prod_id"))
         clear_pay_flow(db_name, order.get("user_id"))
         bot_token = decrypt(merchant["bot_token"])
-        notify_payment_received(order, bot_token)
+        notify_payment_received(db_name, order, bot_token)
 
     return "ok", 200
 
