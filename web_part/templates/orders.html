@@ -1,0 +1,98 @@
+{% extends "app_base.html" %}
+
+{% block title %}Orders{% endblock %}
+
+{% block content %}
+  <style>
+    .card.orders { max-width: none; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    /* The address is typed on several lines */
+    td.address { white-space: pre-line; }
+    /* app_base.html makes inputs full width with a top margin, too loose for a table cell */
+    td input { display: block; min-width: 160px; margin: 0 0 8px; padding: 8px 10px; }
+    td form + form { margin-top: 8px; }
+    .pages { display: flex; gap: 16px; margin-top: 18px; }
+    .pages a { color: var(--ink); }
+  </style>
+
+  <h1>Orders</h1>
+  <p class="lead">Paid orders from your customers. They get a Telegram message when you change the status.</p>
+
+  {% if error %}
+    <p class="error" role="alert">{{ error }}</p>
+  {% endif %}
+  {% if message %}
+    <p class="success" role="status">{{ message }}</p>
+  {% endif %}
+
+  <div class="card orders">
+    <h2>Your orders ({{ total }})</h2>
+    {% if not rows %}
+      <p class="lead">No paid orders yet.</p>
+    {% else %}
+      <table>
+        <thead>
+          <tr>
+            <th>Order ID</th>
+            <th>Date</th>
+            <th>Product</th>
+            <th>Price (Rs)</th>
+            <th>Delivery address</th>
+            <th>Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <td>{{ row.order_id }}</td>
+              <td>{{ row.date }}</td>
+              <td>{{ row.title }}</td>
+              <td>{{ row.price }}</td>
+              <td class="address">{{ row.address }}</td>
+              <td>
+                {{ row.status.capitalize() }}
+                {% if row.courier_name %}<div class="hint">{{ row.courier_name }}</div>{% endif %}
+                {% if row.tracking_number %}<div class="hint">{{ row.tracking_number }}</div>{% endif %}
+              </td>
+              <td>
+                {% if row.status == "shipped" %}
+                  <form method="post" action="/orders/{{ row.order_id }}/tracking">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="page" value="{{ page }}">
+                    <input type="text" name="courier_name" value="{{ row.courier_name }}" maxlength="{{ max_length }}" placeholder="Courier name" aria-label="Courier name">
+                    <input type="text" name="tracking_number" value="{{ row.tracking_number }}" maxlength="{{ max_length }}" placeholder="Tracking number" aria-label="Tracking number">
+                    <button type="submit">Save tracking</button>
+                  </form>
+                {% endif %}
+                {% if row.next_status %}
+                  <form method="post" action="/orders/{{ row.order_id }}/status">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="status" value="{{ row.next_status }}">
+                    <input type="hidden" name="page" value="{{ page }}">
+                    {% if row.next_status == "shipped" %}
+                      <input type="text" name="courier_name" maxlength="{{ max_length }}" placeholder="Courier name" aria-label="Courier name">
+                      <input type="text" name="tracking_number" maxlength="{{ max_length }}" placeholder="Tracking number" aria-label="Tracking number">
+                    {% endif %}
+                    <button type="submit">Mark {{ row.next_status }}</button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+
+      <div class="pages">
+        {% if page > 1 %}
+          <a href="/orders?page={{ page - 1 }}">Previous</a>
+        {% endif %}
+        <span>Page {{ page }} of {{ total_pages }}</span>
+        {% if page < total_pages %}
+          <a href="/orders?page={{ page + 1 }}">Next</a>
+        {% endif %}
+      </div>
+    {% endif %}
+  </div>
+{% endblock %}

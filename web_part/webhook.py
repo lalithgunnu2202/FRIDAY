@@ -4,13 +4,12 @@ from pymongo.collection import Collection
 import os
 import hmac
 import hashlib
-import urllib.error
 import urllib.parse
-import urllib.request
 from cryptography.fernet import Fernet
 from dotenv import load_dotenv
 
 import credit_payments
+from notify import send_telegram_message
 
 
 load_dotenv()
@@ -47,19 +46,6 @@ def is_valid_signature(raw_body: bytes, signature: str, secret: str) -> bool:
     expected = hmac.new(secret.encode(), raw_body, hashlib.sha256).hexdigest()
     # compare_digest avoids leaking the match through timing
     return hmac.compare_digest(expected, signature)
-
-
-def send_telegram_message(token: str, chat_id: str, text: str) -> bool:
-    url = f"https://api.telegram.org/bot{token}/sendMessage"
-    body = urllib.parse.urlencode({"chat_id": chat_id, "text": text}).encode()
-
-    try:
-        with urllib.request.urlopen(url, data=body, timeout=10) as reply:
-            return reply.status == 200
-    except (urllib.error.URLError, TimeoutError) as e:
-        # Log only the error type: the URL in the message contains the bot token
-        print(f"ERROR: Telegram notification failed: {type(e).__name__}")
-        return False
 
 
 def clear_pay_flow(db_name: str, user_id: str) -> None:

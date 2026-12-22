@@ -6,6 +6,12 @@ from payment_agent import pay_response, link_has_expired, format_expiry
 
 QUIT_WORDS = ["back", "quit", "exit", "no"]
 PROMPT_TIMEOUT = timedelta(minutes=10)
+# The statuses are set by the brand in web_part/orders.py
+SHIPPING_TEXT = {
+    "processing": "Your order is confirmed and being prepared.",
+    "shipped": "Your order has been shipped.",
+    "delivered": "Your order has been delivered.",
+}
 
 
 def clear_orders_view(user_id: str) -> None:
@@ -158,13 +164,21 @@ def show_paid_order_details(user_id: str, order_id: str) -> Optional[str]:
     products = collection_for(user_id, "products")
     prod = products.find_one({"prod_id": order.get("prod_id")}, {"_id": 0, "title": 1})
     title = prod.get("title", "Product") if prod else "Product"
+    shipping_status = order.get("shipping_status", "processing")
+
+    tracking_text = ""
+    if order.get("courier_name"):
+        tracking_text += f"Courier: {order['courier_name']}\n"
+    if order.get("tracking_number"):
+        tracking_text += f"Tracking number: {order['tracking_number']}\n"
 
     return (
         f"Order ID: {order_id}\n"
         f"Product: {title}\n"
         f"Price: Rs {order.get('price')}\n"
         f"Shipping address: {order.get('address')}\n\n"
-        "Your order is confirmed.\n\n"
+        f"{SHIPPING_TEXT[shipping_status]}\n"
+        f"{tracking_text}\n"
         'Reply with another number or order id to see more, or "back" to close.'
     )
 

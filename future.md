@@ -1,5 +1,8 @@
 # Future work
 
+## Features
+- add impressions
+
 ## Login
 
 - Merchants added with `scripts/add_merchant.py` have no email or password, so they cannot log in.

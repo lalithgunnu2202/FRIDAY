@@ -4,7 +4,7 @@ import re
 import razorpay
 import requests
 from bson import ObjectId
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 from dotenv import load_dotenv
 from flask import Flask, make_response, redirect, render_template, request, session, url_for
 from flask_wtf.csrf import CSRFProtect
@@ -17,6 +17,8 @@ from werkzeug.wrappers import Response
 
 import catalog
 import credit_payments
+import orders
+from notify import send_telegram_message
 
 load_dotenv()
 app = Flask(__name__)
@@ -55,6 +57,14 @@ BOT_TOKEN_PATTERN = re.compile(r"\d+:[A-Za-z0-9_-]{30,}")
 SAVED_MESSAGES = {
     "bot_token": "Bot token saved.",
     "razorpay": "Razorpay credentials saved.",
+}
+ORDER_MESSAGES = {
+    "notified": "Saved and the customer was notified.",
+}
+ORDER_ERRORS = {
+    "not_notified": "Saved, but the customer could not be notified. Please contact them yourself.",
+    "not_changed": "Nothing was changed. The order may have been updated already.",
+    "too_long": f"Courier name and tracking number can be up to {orders.MAX_TRACKING_LENGTH} characters.",
 }
 LOGIN_AGAIN = "You are logged out. Reload the page and log in again."
 PRODUCT_MISSING = "That product no longer exists."
@@ -135,6 +145,14 @@ def encrypt(text: str) -> str:
         raise RuntimeError("MERCHANT_ENCRYPTION_KEY is not set in web_part/.env")
     token = Fernet(key.encode()).encrypt(text.encode())
     return token.decode()
+
+
+def decrypt(token: str) -> str:
+    key = os.getenv("MERCHANT_ENCRYPTION_KEY")
+    if not key:
+        raise RuntimeError("MERCHANT_ENCRYPTION_KEY is not set in web_part/.env")
+    text = Fernet(key.encode()).decrypt(token.encode())
+    return text.decode()
 
 
 def save_secrets(merchant_id: str, secrets: dict) -> None:
@@ -520,6 +538,108 @@ def delete_product(product_id: str) -> Response | tuple[str, int]:
 
     products.delete_one({"_id": product["_id"]})
     return render_table(merchant)
+
+
+def get_orders(merchant: dict) -> Collection:
+    # The database comes from the logged-in merchant, never from the request
+    return mongo_client[merchant["db_name"]]["Orders"]
+
+
+def notify_customer(merchant: dict, order: dict, event: str) -> bool:
+    chat_id = order.get("chat_id")
+    encrypted_token = merchant.get("bot_token")
+    if not chat_id or not encrypted_token:
+        print(f"WARNING: Order {order['order_id']} has no chat_id or no bot token, cannot notify.")
+        return False
+
+    try:
+        bot_token = decrypt(encrypted_token)
+    except InvalidToken:
+        # The status is already saved, so the admin must still get an answer
+        print("ERROR: Could not decrypt the bot token. Check MERCHANT_ENCRYPTION_KEY.")
+        return False
+
+    text = orders.make_customer_message(order, get_products(merchant), event)
+    return send_telegram_message(bot_token, chat_id, text)
+
+
+@app.route("/orders")
+def show_orders() -> Response:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return redirect(url_for("login"))
+
+    page_number = request.args.get("page", 1, type=int)
+    rows, page, total_pages, total = orders.list_page(
+        get_orders(merchant), get_products(merchant), page_number
+    )
+    result = request.args.get("result", "")
+    return render_private_page(
+        "orders.html",
+        merchant,
+        rows=rows,
+        page=page,
+        total_pages=total_pages,
+        total=total,
+        message=ORDER_MESSAGES.get(result, ""),
+        error=ORDER_ERRORS.get(result, ""),
+        max_length=orders.MAX_TRACKING_LENGTH,
+    )
+
+
+def read_tracking_form() -> tuple[str, str, str]:
+    """Return the courier name, the tracking number and an error code (empty if both are fine)."""
+    # Splitting and joining removes extra spaces and line breaks from pasted text
+    courier_name = " ".join(request.form.get("courier_name", "").split())
+    tracking_number = " ".join(request.form.get("tracking_number", "").split())
+
+    longest = max(len(courier_name), len(tracking_number))
+    if longest > orders.MAX_TRACKING_LENGTH:
+        return courier_name, tracking_number, "too_long"
+    return courier_name, tracking_number, ""
+
+
+def notify_and_describe(merchant: dict, order: dict | None, event: str) -> str:
+    """Tell the customer about a saved change. Return the result code shown to the admin."""
+    if order is None:
+        return "not_changed"
+    if notify_customer(merchant, order, event):
+        return "notified"
+    return "not_notified"
+
+
+@app.route("/orders/<order_id>/status", methods=["POST"])
+def update_order_status(order_id: str) -> Response:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return redirect(url_for("login"))
+
+    new_status = request.form.get("status", "")
+    page_number = request.form.get("page", 1, type=int)
+
+    courier_name, tracking_number, error = read_tracking_form()
+    if error:
+        return redirect(url_for("show_orders", page=page_number, result=error))
+
+    order = orders.change_status(get_orders(merchant), order_id, new_status, courier_name, tracking_number)
+    result = notify_and_describe(merchant, order, new_status)
+    return redirect(url_for("show_orders", page=page_number, result=result))
+
+
+@app.route("/orders/<order_id>/tracking", methods=["POST"])
+def update_order_tracking(order_id: str) -> Response:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return redirect(url_for("login"))
+
+    page_number = request.form.get("page", 1, type=int)
+    courier_name, tracking_number, error = read_tracking_form()
+    if error:
+        return redirect(url_for("show_orders", page=page_number, result=error))
+
+    order = orders.change_tracking(get_orders(merchant), order_id, courier_name, tracking_number)
+    result = notify_and_describe(merchant, order, "tracking")
+    return redirect(url_for("show_orders", page=page_number, result=result))
 
 
 @app.errorhandler(RequestEntityTooLarge)
