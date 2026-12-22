@@ -6,7 +6,7 @@ from urllib.parse import urlparse
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 from pymongo.collection import Collection
 from pymongo.errors import BulkWriteError, DuplicateKeyError
 
@@ -303,3 +303,49 @@ def product_to_values(product: dict) -> dict:
     if isinstance(tags, list):
         values["tags"] = ", ".join(tags)
     return values
+
+
+DOWNLOAD_TYPES = {
+    "csv": "text/csv; charset=utf-8",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+# Excel and Sheets run a cell that starts with one of these as a formula
+FORMULA_STARTS = ["=", "+", "-", "@", "\t", "\r"]
+
+
+def protect_text(value: object) -> object:
+    if isinstance(value, str) and value[:1] in FORMULA_STARTS:
+        # The quote makes the spreadsheet show the text instead of running it
+        return "'" + value
+    return value
+
+
+def list_export_rows(products: Collection) -> list:
+    """Return the header row and one row per product, in the same columns as an upload."""
+    rows = [ALL_COLUMNS]
+    for product in products.find({}).sort("_id", 1):
+        values = product_to_values(product)
+        row = []
+        for column in ALL_COLUMNS:
+            row.append(protect_text(values[column]))
+        rows.append(row)
+    return rows
+
+
+def make_csv(rows: list) -> bytes:
+    buffer = io.StringIO()
+    csv.writer(buffer).writerows(rows)
+    # The mark at the start makes Excel read the file as UTF-8. Uploads accept it
+    return ("\ufeff" + buffer.getvalue()).encode("utf-8")
+
+
+def make_xlsx(rows: list) -> bytes:
+    # write_only keeps memory low for a big catalog
+    workbook = Workbook(write_only=True)
+    sheet = workbook.create_sheet("Catalog")
+    for row in rows:
+        sheet.append(row)
+
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()

@@ -418,6 +418,31 @@ def show_catalog() -> Response:
     return render_catalog(merchant)
 
 
+@app.route("/catalog/download")
+def download_catalog() -> Response | tuple[str, int]:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return redirect(url_for("login"))
+
+    file_format = request.args.get("format", "csv")
+    if file_format not in catalog.DOWNLOAD_TYPES:
+        return "Choose csv or xlsx.", 400
+
+    rows = catalog.list_export_rows(get_products(merchant))
+    if file_format == "xlsx":
+        data = catalog.make_xlsx(rows)
+    else:
+        data = catalog.make_csv(rows)
+
+    # merchant_id only has a-z, 0-9, _ and -, so it is safe in a file name
+    filename = f"{merchant['merchant_id']}-catalog.{file_format}"
+    response = Response(data, mimetype=catalog.DOWNLOAD_TYPES[file_format])
+    response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+    # A copy of the catalog should not be kept by shared browsers or proxies
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 # The routes below are called by static/catalog.js, so they answer with
 # the new table or with a short error text instead of redirecting
 @app.route("/catalog/table")

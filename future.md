@@ -17,3 +17,7 @@
 - `web_part/.env` defines `MERCHANT_ENCRYPTION_KEY` twice. Delete one so they cannot drift apart.
 - Merchants need their webhook URL (`/razorpay/webhook/<brand_id>`) to set up Razorpay. The settings page shows only the path until `WEBHOOK_BASE_URL` is set in `web_part/.env`.
 - add smooth animations while shifting navigations.
+
+## Prompts
+- Make it clearly know how the product id looks like in chat. 
+- 

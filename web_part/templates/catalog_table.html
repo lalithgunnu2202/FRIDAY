@@ -1,7 +1,13 @@
 {# Sent inside the full page, and on its own after a save, delete or page change #}
 <div id="table-state" data-page="{{ page }}" data-total="{{ total }}">
   <h2>Your products ({{ total }})</h2>
-  <p><button type="button" data-add>Add product</button></p>
+  <div class="toolbar">
+    <button type="button" data-add>Add product</button>
+    {% if total > 0 %}
+      <a class="button quiet" href="/catalog/download?format=csv">Download CSV</a>
+      <a class="button quiet" href="/catalog/download?format=xlsx">Download Excel</a>
+    {% endif %}
+  </div>
   <br>
 
   {% if not products %}

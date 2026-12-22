@@ -49,7 +49,8 @@
       @keyframes rise { from { opacity: 0; transform: translateY(12px) scale(.98); } }
       @keyframes fade { from { opacity: 0; } }
       .buttons { position: sticky; bottom: -24px; display: flex; gap: 10px; justify-content: flex-end; margin: 18px 0 -24px; padding: 12px 0 24px; background: var(--surface); }
-      button.quiet { background: none; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+      .toolbar { display: flex; flex-wrap: wrap; gap: 10px; }
+      button.quiet, .button.quiet { background: none; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
       .toast { position: fixed; bottom: 24px; left: 50%; padding: 10px 18px; border-radius: 999px; background: var(--ink); color: var(--bg); font-size: 14px; opacity: 0; transform: translate(-50%, 8px); transition: opacity .2s, transform .2s; pointer-events: none; }
       .toast.visible { opacity: 1; transform: translate(-50%, 0); }
       .card ul { margin: 0 0 18px 18px; font-size: 14px; }
