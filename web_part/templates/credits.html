@@ -49,6 +49,9 @@
         <div class="card">
           <h2>Available credits</h2>
           <p style="font: 400 56px/1.1 var(--serif)">{{ "%.2f"|format(credits) }}</p>
+          {% if credits < 0 %}
+            <p class="hint">A negative balance means we have lent you some tokens to finish the last message response. It is taken out of the next credits you add.</p>
+          {% endif %}
           <p class="hint">Account status: {{ status.replace("_", " ") }}</p>
           <button type="button" id="open-buy">Add credits</button>
         </div>

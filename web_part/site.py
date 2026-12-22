@@ -283,8 +283,8 @@ def render_credits(merchant: dict, error: str = "") -> Response:
     elif transactions and transactions[0]["status"] == "failed" and not error:
         error = "Your last payment failed. No credits were added."
 
-    # The last reply can cost more than what was left, so the stored balance can be below zero
-    credits = max(merchant.get("credits", 0), 0)
+    # The last reply can cost more than what was left, so the balance can be below zero
+    credits = merchant.get("credits", 0)
     return render_private_page(
         "credits.html",
         merchant,
