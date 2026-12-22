@@ -7,17 +7,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+  <script src="{{ url_for('static', filename='theme.js') }}"></script>
   <style>
-    :root {
-      --cream: #FCFAF5;
-      --ink: #0F1E2E;
-      --muted: #645E57;
-      --line: rgba(15, 30, 46, .10);
-      --serif: "Newsreader", Georgia, serif;
-      --sans: "Inter", system-ui, sans-serif;
-      --shadow: 0 0 0 1px rgba(15, 30, 46, .06), 0 12px 32px -20px rgba(60, 40, 10, .35);
-    }
-
     * {
       box-sizing: border-box;
       margin: 0;
@@ -28,7 +20,7 @@
       display: grid;
       grid-template-columns: 240px 1fr;
       min-height: 100vh;
-      background: var(--cream);
+      background: var(--bg);
       color: var(--ink);
       font: 400 16px/1.5 var(--sans);
     }
@@ -57,7 +49,7 @@
       view-transition-name: page;
     }
 
-    /* Named on its own, so the dark pill slides to the chosen link */
+    /* Named on its own, so the colored pill slides to the chosen link */
     nav a.active {
       view-transition-name: nav-pill;
     }
@@ -88,8 +80,9 @@
       }
     }
 
-    aside form {
-      margin-top: auto;
+    aside .theme-toggle {
+      align-self: flex-start;
+      margin: auto 0 8px 16px;
     }
 
     .brand {
@@ -119,8 +112,8 @@
     }
 
     nav a.active, button {
-      background: var(--ink);
-      color: var(--cream);
+      background: var(--accent);
+      color: var(--on-accent);
     }
 
     aside button {
@@ -151,7 +144,7 @@
       margin-top: 28px;
       padding: 24px;
       border-radius: 18px;
-      background: #fff;
+      background: var(--surface);
       box-shadow: var(--shadow);
     }
 
@@ -168,6 +161,8 @@
       padding: 12px 14px;
       border: 1px solid var(--line);
       border-radius: 12px;
+      background: var(--bg);
+      color: var(--ink);
       font: inherit;
     }
 
@@ -185,8 +180,8 @@
       display: inline-block;
       padding: 12px 16px;
       border-radius: 999px;
-      background: var(--ink);
-      color: var(--cream);
+      background: var(--accent);
+      color: var(--on-accent);
       font: 500 15px var(--sans);
       text-decoration: none;
     }
@@ -200,13 +195,13 @@
     }
 
     .error {
-      background: #FBE9E7;
-      color: #9B2C1F;
+      background: var(--error-bg);
+      color: var(--error-text);
     }
 
     .success {
-      background: #E3F2E5;
-      color: #1F6B34;
+      background: var(--success-bg);
+      color: var(--success-text);
     }
 
     @media (max-width: 700px) {
@@ -233,6 +228,7 @@
       <a href="/credits" {% if request.path.startswith("/credits") %}class="active"{% endif %}>Credits</a>
       <a href="/settings"{% if request.path.startswith("/settings") %}class="active"{% endif %}>Brand settings</a>
     </nav>
+    <button type="button" class="theme-toggle" id="theme-toggle" role="switch" aria-checked="false" aria-label="Dark mode" title="Dark mode"></button>
     <form method="post" action="/logout">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button type="submit">Log out</button>

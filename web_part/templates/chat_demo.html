@@ -5,10 +5,8 @@
     justify-content: center;
     padding: 40px 16px;
     border-radius: 24px;
-    background:
-      radial-gradient(40% 50% at 20% 30%, #F6C58A, transparent 70%),
-      radial-gradient(45% 55% at 80% 25%, #F2A98F, transparent 70%),
-      linear-gradient(#F4D9B9, #E9D6C6);
+    border: 1px solid var(--line);
+    background: var(--panel-background);
   }
 
   .phone {
@@ -18,8 +16,9 @@
     gap: 10px;
     padding: 18px 16px;
     border-radius: 30px;
-    background: rgba(252, 250, 245, .92);
-    box-shadow: 0 30px 70px -24px rgba(40, 28, 10, .5);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    box-shadow: 0 30px 70px -24px rgba(0, 0, 0, .35);
     font-size: 13.5px;
   }
 
@@ -31,23 +30,27 @@
 
   .sent {
     align-self: flex-end;
-    background: var(--ink);
-    color: var(--cream);
+    background: var(--accent);
+    color: var(--on-accent);
     border-radius: 18px 18px 5px 18px;
   }
 
   .received {
     align-self: flex-start;
-    background: #fff;
+    background: var(--surface);
     box-shadow: var(--shadow);
     border-radius: 18px 18px 18px 5px;
+  }
+
+  .received b {
+    color: var(--product-name);
   }
 
   .chip {
     padding: 3px 8px;
     border-radius: 999px;
-    background: #E3F2E5;
-    color: #1F6B34;
+    background: var(--success-bg);
+    color: var(--success-text);
     font-weight: 600;
     font-size: 11px;
   }
