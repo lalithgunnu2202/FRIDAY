@@ -81,6 +81,7 @@ def make_message(message: dict) -> dict:
         "sender": message["sender"],
         "text": message["text"],
         "image_url": message.get("image_url"),
+        "usage": message.get("usage"),
         "created_at": format_time(message["created_at"]),
     }
 

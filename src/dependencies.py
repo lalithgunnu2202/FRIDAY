@@ -150,13 +150,20 @@ CHAT_PREVIEW_LENGTH = 80
 
 @no_trace
 def save_message(
-    user_id: str, sender: str, text: str, image_url: Optional[str] = None, name: Optional[str] = None
+    user_id: str,
+    sender: str,
+    text: str,
+    image_url: Optional[str] = None,
+    name: Optional[str] = None,
+    usage: Optional[dict] = None,
 ) -> None:
     """Keep a copy of one chat message for the admin's Chats page. sender is "customer" or "bot"."""
     now = datetime.now(timezone.utc)
     message = {"user_id": user_id, "sender": sender, "text": text, "created_at": now}
     if image_url:
         message["image_url"] = image_url
+    if usage:
+        message["usage"] = usage
 
     # One small record per customer, so the chat list never has to scan all messages
     summary = {"last_text": text[:CHAT_PREVIEW_LENGTH], "updated_at": now}

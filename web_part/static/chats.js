@@ -98,6 +98,11 @@ function makeBubble(message) {
     bubble.append(image);
   }
   bubble.append(makeElement("span", "", message.text));
+  if (message.usage) {
+    const { total_tokens, input_tokens, output_tokens } = message.usage;
+    const usageText = `${total_tokens} tokens (${input_tokens} in, ${output_tokens} out)`;
+    bubble.append(makeElement("small", "", usageText));
+  }
   bubble.append(makeElement("time", "", formatTime(message.created_at)));
   return bubble;
 }

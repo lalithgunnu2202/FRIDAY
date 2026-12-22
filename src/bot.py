@@ -18,9 +18,11 @@ async def save_customer_message(update: Update, user_id: str, text: str):
     # In a thread, so a slow database does not freeze every merchant's bot
     await asyncio.to_thread(save_message, user_id, "customer", text, None, name)
 
-async def reply_and_save(update: Update, user_id: str, text: str, parse_mode: str | None = None):
+async def reply_and_save(
+    update: Update, user_id: str, text: str, parse_mode: str | None = None, usage: dict | None = None
+):
     await update.message.reply_text(text, parse_mode=parse_mode)
-    await asyncio.to_thread(save_message, user_id, "bot", text)
+    await asyncio.to_thread(save_message, user_id, "bot", text, usage=usage)
 
 def find_user_id(update: Update, context: ContextTypes.DEFAULT_TYPE) -> str:
     merchant_id = context.application.bot_data["merchant_id"]
@@ -62,13 +64,13 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 
-async def send_reply(update: Update, user_id: str, reply: list):
+async def send_reply(update: Update, user_id: str, reply: list, usage: dict | None = None):
     """Send one reply: [text] or [text, image_url]."""
     if len(reply) == 2:
         await update.message.reply_photo(photo=reply[1], caption=reply[0])
-        await asyncio.to_thread(save_message, user_id, "bot", reply[0], reply[1])
+        await asyncio.to_thread(save_message, user_id, "bot", reply[0], reply[1], usage=usage)
     elif len(reply) == 1:
-        await reply_and_save(update, user_id, reply[0])
+        await reply_and_save(update, user_id, reply[0], usage=usage)
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE, text=None):
     user_text = text or update.message.text
@@ -85,10 +87,11 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE, tex
 
     # Show "typing" indicator
     await update.message.chat.send_action(action="typing")
+    usage = {}
     try:
         print(user_id)
         # Runs in a thread, so one slow LLM call does not freeze every merchant's bot
-        response = await asyncio.to_thread(agent, user_text, user_id)
+        response = await asyncio.to_thread(agent, user_text, user_id, usage)
         print(response)
 
         # A list of replies (one per product) is sent as separate messages
@@ -98,13 +101,15 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE, tex
             replies = [response]
 
         for reply in replies:
-            await send_reply(update, user_id, reply)
+            await send_reply(update, user_id, reply, usage)
+            # Saved on the first reply only, so the tokens are not counted twice
+            usage = None
 
     except Exception as e:
         # Details stay in the server log; the customer only sees a generic message
         print(f"Error while handling message: {e}")
         error_msg = "Something went wrong. Please try again with a different request."
-        await reply_and_save(update, user_id, error_msg)
+        await reply_and_save(update, user_id, error_msg, usage=usage)
 
 async def error_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Log errors."""

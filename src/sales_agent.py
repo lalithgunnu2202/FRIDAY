@@ -7,14 +7,19 @@ from merchants import use_credits
 from langchain_core.callbacks import UsageMetadataCallbackHandler
 structured_llm=llm.with_structured_output(productQuery)
 
-def call_llm(model, prompt: str, user_id: str):
+def add_usage(total: dict, used: dict) -> None:
+    for key in ["input_tokens", "output_tokens", "total_tokens"]:
+        total[key] = total.get(key, 0) + used.get(key, 0)
+
+def call_llm(model, prompt: str, user_id: str, usage: dict):
     handler = UsageMetadataCallbackHandler()
     result = model.invoke(prompt, config={"callbacks": [handler]})
 
     # One handler can see several models, so add up all of them
     tokens = 0
-    for usage in handler.usage_metadata.values():
-        tokens += usage.get("total_tokens", 0)
+    for model_usage in handler.usage_metadata.values():
+        tokens += model_usage.get("total_tokens", 0)
+        add_usage(usage, model_usage)
 
     use_credits(get_merchant_id(user_id), tokens)
     return result
@@ -94,7 +99,7 @@ def final_prods(result:str,state:State):
         return ["No product found"]
 
 
-def follow_up(query,state:State):
+def follow_up(query,state:State, usage: dict):
     """this is a follow-up question answering tool. if query looks like a followup question about any product. choose this tool"""
     memory=short_term_memory.get(state.get("user_id"))
     prod_id=memory["prod_id"]
@@ -117,12 +122,12 @@ def follow_up(query,state:State):
             Answer only using the product information above. If it does not cover the question, say you don't have that information.
             Keep the answer as short as possible and end with a one-line call to action to buy.
             """
-        response=call_llm(llm, prompt, state.get("user_id"))
+        response=call_llm(llm, prompt, state.get("user_id"), usage)
         return [response.content]
     else:
         return []
 
-def answer_other(query: str, user_id: str) -> list:
+def answer_other(query: str, user_id: str, usage: dict) -> list:
     prompt = f"""
         You are a shopping assistant bot. You can show products, answer questions about a product,
         place orders, take payments and list paid or unpaid orders. You cannot track shipments or handle returns.
@@ -135,7 +140,7 @@ def answer_other(query: str, user_id: str) -> list:
         If the message is a greeting, reply in at most 4 words.
         Do not make up facts. If you cannot help, say so briefly and mention what you can do.
         """
-    response = call_llm(llm, prompt, user_id)
+    response = call_llm(llm, prompt, user_id, usage)
     return [response.content]
 
 def start_buy(result, state: State, memory: dict) -> list:
@@ -155,7 +160,11 @@ def start_buy(result, state: State, memory: dict) -> list:
 
     return buy_response(state)
 
-def agent(query, user_id: str):
+def agent(query, user_id: str, usage: dict | None = None):
+    # The caller passes a dict to get the token counts of this message back
+    if usage is None:
+        usage = {}
+
     state = {
         "messages": [],
         "price": None,
@@ -199,14 +208,14 @@ def agent(query, user_id: str):
         short_term_memory.update(user_id, buy_flow_active=False)
         return buy_response(state, resume_value=query)
 
-    result = call_llm(structured_llm, query_2, user_id)
+    result = call_llm(structured_llm, query_2, user_id, usage)
     print(result)
     if result.intent == Intent.BROWSE_PRODUCTS:
         return final_prods(result, state)
     if result.intent == Intent.BUY_PRODUCT:
         return start_buy(result, state, memory)
     if result.intent == Intent.FOLLOW_UP_QUESTIONS:
-        return follow_up(query, state)
+        return follow_up(query, state, usage)
     if result.intent == Intent.PAYMENT:
         return pay_response(state)
     if result.intent == Intent.UNPAID_ORDERS:
@@ -214,5 +223,5 @@ def agent(query, user_id: str):
     if result.intent == Intent.PAID_ORDERS:
         return start_paid_orders_view(user_id)
     if result.intent == Intent.OTHER:
-        return answer_other(query, user_id)
+        return answer_other(query, user_id, usage)
     return ["I am having trouble understanding that. Could you rephrase?"]
