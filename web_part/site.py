@@ -19,6 +19,7 @@ import catalog
 import chats
 import credit_payments
 import orders
+import traces
 from notify import send_telegram_message
 
 load_dotenv()
@@ -676,6 +677,28 @@ def show_chat_updates() -> Response | tuple[str, int]:
 
     response = jsonify(chats=chats.list_chats(db, search), messages=messages)
     # Customer messages should not be kept by shared browsers or proxies
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+# Called by static/chats.js when the admin opens the steps of a reply
+@app.route("/chats/steps")
+def show_message_steps() -> Response | tuple[str, int]:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return LOGIN_AGAIN, 401
+
+    # The trace id is read from this brand's own messages, never taken from the request
+    db = mongo_client[merchant["db_name"]]
+    trace_id = chats.find_trace_id(db, request.args.get("message_id", ""))
+    if trace_id is None:
+        return "This message has no recorded steps.", 404
+
+    steps, error = traces.list_steps(trace_id)
+    if error:
+        return error, 503
+
+    response = jsonify(steps=steps)
     response.headers["Cache-Control"] = "no-store"
     return response
 

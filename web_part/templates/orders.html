@@ -38,6 +38,7 @@
             <th>Date</th>
             <th>Product</th>
             <th>Price (Rs)</th>
+            <th>Payment</th>
             <th>Delivery address</th>
             <th>Status</th>
             <th>Action</th>
@@ -50,6 +51,16 @@
               <td>{{ row.date }}</td>
               <td>{{ row.title }}</td>
               <td>{{ row.price }}</td>
+              <td>
+                Paid
+                {% if row.payment_id %}
+                  {% if row.payment_method %}<div class="hint">{{ row.payment_method }}</div>{% endif %}
+                  <div class="hint">{{ row.payment_id }}</div>
+                  {% if row.paid_at %}<div class="hint">{{ row.paid_at }}</div>{% endif %}
+                {% else %}
+                  <div class="hint">Details not recorded</div>
+                {% endif %}
+              </td>
               <td class="address">{{ row.address }}</td>
               <td>
                 {{ row.status.capitalize() }}

@@ -78,6 +78,17 @@ def notify_payment_received(db_name: str, order: dict, bot_token: str) -> None:
         chats.save_message(mongo_client[db_name], order["user_id"], text)
 
 
+def make_payment_fields(payment: dict) -> dict:
+    # Only these are kept: the rest of the payment holds contact and card/UPI details
+    return {
+        "payment_status": 1,
+        "payment_id": payment.get("id"),
+        "payment_method": payment.get("method"),
+        # Seconds since 1970, as Razorpay sends it
+        "paid_at": payment.get("created_at"),
+    }
+
+
 def reduce_stock(db_name: str, prod_id: str) -> None:
     products = get_collection(db_name, "products")
     # The stock filter keeps the count from going below zero
@@ -133,7 +144,7 @@ def razorpay_webhook(merchant_id: str):
         # Orders are read from this merchant's own database, so another merchant's order cannot match
         order = orders.find_one_and_update(
             {"order_id": order_id, "payment_status": 0, "cancelled": {"$ne": 1}},
-            {"$set": {"payment_status": 1}}
+            {"$set": make_payment_fields(entity)}
         )
         if order is None:
             print("WARNING: Order not found or already paid, nothing updated.")

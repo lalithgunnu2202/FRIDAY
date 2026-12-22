@@ -86,6 +86,69 @@ function scrollToEnd() {
   messageList.scrollTop = messageList.scrollHeight;
 }
 
+function makeStepRow(step) {
+  const parts = [step.name];
+  if (step.seconds !== null) {
+    parts.push(`${step.seconds}s`);
+  }
+  if (step.tokens > 0) {
+    parts.push(`${step.tokens} tokens`);
+  }
+  if (step.status !== "ok") {
+    parts.push(step.status);
+  }
+  const row = makeElement("li", "", parts.join(" · "));
+  row.style.marginLeft = `${step.depth * 12}px`;
+  return row;
+}
+
+async function loadSteps(messageId, box) {
+  box.replaceChildren(makeElement("li", "", "Loading..."));
+
+  let response;
+  let data;
+  try {
+    response = await fetch(`/chats/steps?${new URLSearchParams({ message_id: messageId })}`);
+    if (response.ok) {
+      data = await response.json();
+    }
+  } catch (error) {
+    if (!(error instanceof TypeError)) {
+      throw error;
+    }
+    box.replaceChildren(makeElement("li", "", "Could not reach the server."));
+    return;
+  }
+
+  if (!response.ok) {
+    box.replaceChildren(makeElement("li", "", await response.text()));
+    return;
+  }
+  // LangSmith receives a trace a little after the reply is sent
+  if (data.steps.length === 0) {
+    box.replaceChildren(makeElement("li", "", "No steps yet. Try again in a few seconds."));
+    return;
+  }
+  box.replaceChildren(...data.steps.map(makeStepRow));
+}
+
+// Closing and opening again reloads, so a trace that was still arriving gets completed
+function addStepsButton(bubble, messageId) {
+  const button = makeElement("button", "steps-button", "Show steps");
+  button.type = "button";
+  const box = makeElement("ul", "steps", "");
+  box.hidden = true;
+
+  button.addEventListener("click", function () {
+    box.hidden = !box.hidden;
+    button.textContent = box.hidden ? "Show steps" : "Hide steps";
+    if (!box.hidden) {
+      loadSteps(messageId, box);
+    }
+  });
+  bubble.append(button, box);
+}
+
 function makeBubble(message) {
   const bubble = makeElement("div", `bubble from-${message.sender}`, "");
 
@@ -102,6 +165,9 @@ function makeBubble(message) {
     const { total_tokens, input_tokens, output_tokens } = message.usage;
     const usageText = `${total_tokens} tokens (${input_tokens} in, ${output_tokens} out)`;
     bubble.append(makeElement("small", "", usageText));
+  }
+  if (message.has_steps) {
+    addStepsButton(bubble, message.id);
   }
   bubble.append(makeElement("time", "", formatTime(message.created_at)));
   return bubble;

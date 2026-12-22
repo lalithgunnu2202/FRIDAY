@@ -82,8 +82,18 @@ def make_message(message: dict) -> dict:
         "text": message["text"],
         "image_url": message.get("image_url"),
         "usage": message.get("usage"),
+        "has_steps": bool(message.get("trace_id")),
         "created_at": format_time(message["created_at"]),
     }
+
+
+def find_trace_id(db: Database, message_id: str) -> str | None:
+    if not ObjectId.is_valid(message_id):
+        return None
+    message = db[MESSAGES].find_one({"_id": ObjectId(message_id)}, {"trace_id": 1})
+    if message is None:
+        return None
+    return message.get("trace_id")
 
 
 def list_messages(db: Database, user_id: str, last_id: str) -> list:

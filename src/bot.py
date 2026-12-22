@@ -4,6 +4,7 @@ from telegram import Update
 from telegram.error import TelegramError
 from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
 import asyncio
+from langsmith import uuid7
 
 from sales_agent import agent
 from dependencies import make_user_id, save_message
@@ -19,10 +20,15 @@ async def save_customer_message(update: Update, user_id: str, text: str):
     await asyncio.to_thread(save_message, user_id, "customer", text, None, name)
 
 async def reply_and_save(
-    update: Update, user_id: str, text: str, parse_mode: str | None = None, usage: dict | None = None
+    update: Update,
+    user_id: str,
+    text: str,
+    parse_mode: str | None = None,
+    usage: dict | None = None,
+    trace_id: str | None = None,
 ):
     await update.message.reply_text(text, parse_mode=parse_mode)
-    await asyncio.to_thread(save_message, user_id, "bot", text, usage=usage)
+    await asyncio.to_thread(save_message, user_id, "bot", text, usage=usage, trace_id=trace_id)
 
 def find_user_id(update: Update, context: ContextTypes.DEFAULT_TYPE) -> str:
     merchant_id = context.application.bot_data["merchant_id"]
@@ -64,13 +70,17 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 
-async def send_reply(update: Update, user_id: str, reply: list, usage: dict | None = None):
+async def send_reply(
+    update: Update, user_id: str, reply: list, usage: dict | None = None, trace_id: str | None = None
+):
     """Send one reply: [text] or [text, image_url]."""
     if len(reply) == 2:
         await update.message.reply_photo(photo=reply[1], caption=reply[0])
-        await asyncio.to_thread(save_message, user_id, "bot", reply[0], reply[1], usage=usage)
+        await asyncio.to_thread(
+            save_message, user_id, "bot", reply[0], reply[1], usage=usage, trace_id=trace_id
+        )
     elif len(reply) == 1:
-        await reply_and_save(update, user_id, reply[0], usage=usage)
+        await reply_and_save(update, user_id, reply[0], usage=usage, trace_id=trace_id)
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE, text=None):
     user_text = text or update.message.text
@@ -88,10 +98,15 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE, tex
     # Show "typing" indicator
     await update.message.chat.send_action(action="typing")
     usage = {}
+    # Chosen here so it can be saved with the reply and looked up by the Chats page
+    run_id = uuid7()
+    trace_id = str(run_id)
     try:
         print(user_id)
         # Runs in a thread, so one slow LLM call does not freeze every merchant's bot
-        response = await asyncio.to_thread(agent, user_text, user_id, usage)
+        response = await asyncio.to_thread(
+            agent, user_text, user_id, usage, langsmith_extra={"run_id": run_id}
+        )
         print(response)
 
         # A list of replies (one per product) is sent as separate messages
@@ -101,15 +116,16 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE, tex
             replies = [response]
 
         for reply in replies:
-            await send_reply(update, user_id, reply, usage)
+            await send_reply(update, user_id, reply, usage, trace_id)
             # Saved on the first reply only, so the tokens are not counted twice
             usage = None
+            trace_id = None
 
     except Exception as e:
         # Details stay in the server log; the customer only sees a generic message
         print(f"Error while handling message: {e}")
         error_msg = "Something went wrong. Please try again with a different request."
-        await reply_and_save(update, user_id, error_msg, usage=usage)
+        await reply_and_save(update, user_id, error_msg, usage=usage, trace_id=trace_id)
 
 async def error_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Log errors."""

@@ -1,9 +1,19 @@
 import math
+from datetime import datetime, timedelta, timezone
 
 from pymongo.collection import Collection
 
 PAGE_SIZE = 15
 MAX_TRACKING_LENGTH = 60
+IST = timezone(timedelta(hours=5, minutes=30))
+
+# Razorpay's method names, written the way the admin reads them
+PAYMENT_METHODS = {
+    "upi": "UPI",
+    "card": "Card",
+    "netbanking": "Netbanking",
+    "wallet": "Wallet",
+}
 
 # An order only moves forward: the key is the current status, the value is what comes after it
 NEXT_STATUS = {
@@ -24,10 +34,18 @@ def find_title(products: Collection, prod_id: str) -> str:
     return product.get("title", "Product")
 
 
+def format_paid_at(paid_at: int | None) -> str:
+    if paid_at is None:
+        return ""
+    paid_time = datetime.fromtimestamp(paid_at, tz=IST)
+    return paid_time.strftime("%d %b %Y, %I:%M %p IST")
+
+
 def make_row(order: dict, products: Collection) -> dict:
     """Turn a saved order into the values shown on the orders page."""
     # Orders paid before shipping status existed have none saved
     status = order.get("shipping_status", "processing")
+    method = order.get("payment_method") or ""
     return {
         "order_id": order["order_id"],
         # The database id records when the order was made
@@ -39,6 +57,10 @@ def make_row(order: dict, products: Collection) -> dict:
         "next_status": NEXT_STATUS.get(status),
         "courier_name": order.get("courier_name") or "",
         "tracking_number": order.get("tracking_number") or "",
+        # A method missing from the list is shown as Razorpay names it
+        "payment_method": PAYMENT_METHODS.get(method, method),
+        "payment_id": order.get("payment_id") or "",
+        "paid_at": format_paid_at(order.get("paid_at")),
     }
 
 

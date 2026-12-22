@@ -5,6 +5,7 @@ from orders_agent import start_orders_view, finish_orders_view, start_paid_order
 from dependencies import llm, State, short_term_memory, Intent,productQuery, get_merchant_id, collection_for
 from merchants import use_credits
 from langchain_core.callbacks import UsageMetadataCallbackHandler
+from langsmith import traceable
 structured_llm=llm.with_structured_output(productQuery)
 
 def add_usage(total: dict, used: dict) -> None:
@@ -160,6 +161,8 @@ def start_buy(result, state: State, memory: dict) -> list:
 
     return buy_response(state)
 
+# Makes everything done for one message show up as a single trace
+@traceable(name="Handle message")
 def agent(query, user_id: str, usage: dict | None = None):
     # The caller passes a dict to get the token counts of this message back
     if usage is None:
