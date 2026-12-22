@@ -1,6 +1,8 @@
 // chat_demo.html runs on the same page, so these names must differ from the ones in its script
 const chatList = document.getElementById("chat-list");
 const noChats = document.getElementById("no-chats");
+const noMatches = document.getElementById("no-matches");
+const chatSearch = document.getElementById("chat-search");
 const chatIntro = document.getElementById("chat-intro");
 const chatView = document.getElementById("chat-view");
 const chatName = document.getElementById("chat-name");
@@ -63,7 +65,7 @@ function markOpenRow() {
   }
 }
 
-function showChats(chats) {
+function showChats(chats, search) {
   // The rows are rebuilt on every check, so keyboard focus has to be put back
   const focusedId = document.activeElement.dataset.userId;
   chatList.replaceChildren();
@@ -75,7 +77,8 @@ function showChats(chats) {
       row.focus({ preventScroll: true });
     }
   }
-  noChats.hidden = chats.length > 0;
+  noChats.hidden = chats.length > 0 || search !== "";
+  noMatches.hidden = chats.length > 0 || search === "";
   markOpenRow();
 }
 
@@ -123,7 +126,8 @@ function showNewMessages(messages) {
 // Returns false when checking should stop
 async function fetchUpdates() {
   const askedUserId = openUserId;
-  const values = new URLSearchParams({ user_id: askedUserId, after: lastMessageId });
+  const askedSearch = chatSearch.value.trim();
+  const values = new URLSearchParams({ user_id: askedUserId, after: lastMessageId, search: askedSearch });
 
   let response;
   let data;
@@ -150,7 +154,10 @@ async function fetchUpdates() {
   }
 
   showProblem("");
-  showChats(data.chats);
+  // More may have been typed while this answer was on the way
+  if (askedSearch === chatSearch.value.trim()) {
+    showChats(data.chats, askedSearch);
+  }
   // Another chat may have been clicked while this answer was on the way
   if (askedUserId === openUserId) {
     showNewMessages(data.messages);
@@ -167,16 +174,20 @@ async function checkForUpdates() {
 
   isChecking = true;
   const askedUserId = openUserId;
+  const askedSearch = chatSearch.value;
   const shouldContinue = await fetchUpdates();
   isChecking = false;
 
   if (!shouldContinue || document.hidden) {
     return;
   }
-  // A chat clicked during the check is loaded at once
-  const delay = askedUserId === openUserId ? WAIT_MS : 0;
+  // A chat clicked or a search typed during the check is loaded at once
+  const isUpToDate = askedUserId === openUserId && askedSearch === chatSearch.value;
+  const delay = isUpToDate ? WAIT_MS : 0;
   checkTimer = setTimeout(checkForUpdates, delay);
 }
+
+chatSearch.addEventListener("input", checkForUpdates);
 
 document.addEventListener("visibilitychange", function () {
   if (document.hidden) {

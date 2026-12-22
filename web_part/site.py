@@ -666,12 +666,15 @@ def show_chat_updates() -> Response | tuple[str, int]:
     # The database comes from the logged-in merchant, so another brand's chat cannot be asked for
     db = mongo_client[merchant["db_name"]]
     user_id = request.args.get("user_id", "")
+    search = request.args.get("search", "").strip()[:chats.MAX_SEARCH_LENGTH]
+    # MongoDB rejects a search pattern that holds a null character
+    search = search.replace("\0", "")
 
     messages = []
     if user_id:
         messages = chats.list_messages(db, user_id, request.args.get("after", ""))
 
-    response = jsonify(chats=chats.list_chats(db), messages=messages)
+    response = jsonify(chats=chats.list_chats(db, search), messages=messages)
     # Customer messages should not be kept by shared browsers or proxies
     response.headers["Cache-Control"] = "no-store"
     return response

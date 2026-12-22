@@ -10,6 +10,7 @@
     .chat-column { overflow-y: auto; border-right: 1px solid var(--line); }
     .chat-column h1 { padding: 24px 16px 8px; font-size: 32px; }
     .chat-column > p { padding: 0 16px; }
+    .chat-search { padding: 0 16px; margin-bottom: 8px; }
 
     /* app_base.html draws buttons as colored pills, a list row needs to be plain */
     .chat-row {
@@ -65,8 +66,12 @@
   <div class="chat-page">
     <section class="chat-column">
       <h1>Chats</h1>
+      <div class="chat-search">
+        <input type="search" id="chat-search" maxlength="50" placeholder="Search name or ID" aria-label="Search customers by name or ID" autocomplete="off">
+      </div>
       <p class="error" id="chat-problem" role="alert" hidden></p>
       <p class="lead" id="no-chats" hidden>No chats yet. New messages to your bot show up here.</p>
+      <p class="lead" id="no-matches" hidden>No matching customers.</p>
       <div id="chat-list"></div>
     </section>
 

@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timedelta, timezone
 
 from bson import ObjectId
@@ -10,6 +11,7 @@ CHATS = "chats"
 PREVIEW_LENGTH = 80
 MAX_CHATS = 100
 MAX_MESSAGES = 100
+MAX_SEARCH_LENGTH = 50
 # The bot, webhook and site make their own ids, so a newer message can get a smaller id.
 # Each check reads this far back again, and the browser skips what it already shows
 OVERLAP_SECONDS = 30
@@ -54,9 +56,22 @@ def make_chat(summary: dict) -> dict:
     }
 
 
-def list_chats(db: Database) -> list:
-    """Return one entry per customer, the latest conversation first."""
-    found = db[CHATS].find().sort("updated_at", -1).limit(MAX_CHATS)
+def make_search_query(search: str) -> dict:
+    if not search:
+        return {}
+
+    # Escaped so that characters like ( or * are searched for as typed
+    text = re.escape(search)
+    name_match = {"name": {"$regex": text, "$options": "i"}}
+    # An id looks like brand:telegram_id, and only the part after the colon may match
+    id_match = {"_id": {"$regex": f"{text}[^:]*$"}}
+    return {"$or": [name_match, id_match]}
+
+
+def list_chats(db: Database, search: str) -> list:
+    """Return one entry per matching customer, the latest conversation first."""
+    query = make_search_query(search)
+    found = db[CHATS].find(query).sort("updated_at", -1).limit(MAX_CHATS)
     return [make_chat(summary) for summary in found]
 
 
