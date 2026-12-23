@@ -110,7 +110,7 @@ def list_unpaid_orders(user_id: str) -> list:
 @no_trace
 def list_paid_orders(user_id: str) -> list:
     orders = collection_for(user_id, "Orders")
-    query = {"user_id": user_id, "payment_status": 1}
+    query = {"user_id": user_id, "payment_status": 1, "cancelled": {"$ne": 1}}
     # Newest first, so recent purchases are at the top of the menu
     paid = list(orders.find(query, {"_id": 0}).sort("_id", -1))
     return paid
@@ -181,6 +181,23 @@ def save_message(
         print(f"ERROR: Could not save a chat message: {type(e).__name__}")
 
 
+@no_trace
+def read_takeover(user_id: str) -> Optional[dict]:
+    """Return whether a representative has this chat, or None if that could not be checked."""
+    try:
+        chats = collection_for(user_id, "chats")
+        summary = chats.find_one({"_id": user_id}, {"takeover_name": 1, "takeover_count": 1})
+    except (PyMongoError, ValueError) as e:
+        print(f"ERROR: Could not check for a takeover: {type(e).__name__}")
+        return None
+
+    summary = summary or {}
+    return {
+        "is_active": bool(summary.get("takeover_name")),
+        "count": summary.get("takeover_count", 0),
+    }
+
+
 class MemoryManager:
     def find_collection(self, user_id):
         # Each merchant keeps its own memory collection
@@ -206,6 +223,7 @@ class Intent(str, Enum):
     PAYMENT="payment"
     UNPAID_ORDERS="unpaid_orders"
     PAID_ORDERS="paid_orders"
+    CANCEL_ORDER="cancel_order"
     OTHER="other"
 
 class productQuery(BaseModel):
@@ -234,6 +252,7 @@ class productQuery(BaseModel):
         payment: user wants to pay for an order now. Example: "I want to pay", "send payment link".
         unpaid_orders: user wants to see or list orders that are unpaid or pending. Example: "show my pending orders".
         paid_orders: user wants to see orders that are already paid or confirmed. Example: "show my paid orders".
+        cancel_order: user wants to cancel an order, paid or unpaid. Example: "I want to cancel my paid order".
         other: greetings, order tracking, returns, policy questions, or anything not covered above. Example: "hi", "where is my order?".
         Tie-breaks: "pay" wins over the order lists. "Show/list my orders" with no paid or unpaid word is other.
         Use follow_up only for questions about a product, never for general questions.

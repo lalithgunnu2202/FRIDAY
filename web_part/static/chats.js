@@ -8,6 +8,16 @@ const chatView = document.getElementById("chat-view");
 const chatName = document.getElementById("chat-name");
 const messageList = document.getElementById("message-list");
 const chatProblem = document.getElementById("chat-problem");
+const takeOverButton = document.getElementById("take-over");
+const leaveButton = document.getElementById("leave-chat");
+const actionProblem = document.getElementById("action-problem");
+const replyForm = document.getElementById("reply-form");
+const replyText = document.getElementById("reply-text");
+const sendButton = document.getElementById("send-reply");
+const takeoverDialog = document.getElementById("takeover-dialog");
+const takeoverForm = document.getElementById("takeover-form");
+const takeoverName = document.getElementById("takeover-name");
+const takeoverCancel = document.getElementById("takeover-cancel");
 
 const WAIT_MS = 3000;
 
@@ -20,6 +30,12 @@ let isChecking = false;
 function showProblem(text) {
   chatProblem.textContent = text;
   chatProblem.hidden = text === "";
+}
+
+// Kept apart from showProblem, which every successful check clears
+function showActionProblem(text) {
+  actionProblem.textContent = text;
+  actionProblem.hidden = text === "";
 }
 
 function formatTime(isoTime) {
@@ -35,12 +51,26 @@ function makeElement(tag, className, text) {
   return element;
 }
 
+function formatWeekTokens(chat) {
+  return `${chat.week_tokens.toLocaleString()} tokens (7d)`;
+}
+
+function showChatName(chat) {
+  chatName.textContent = `${chat.name} · ${formatWeekTokens(chat)}`;
+}
+
 function openChat(chat) {
   openUserId = chat.user_id;
   lastMessageId = "";
   shownIds = new Set();
   messageList.replaceChildren();
-  chatName.textContent = chat.name;
+  showChatName(chat);
+  // A half-typed reply must not be sent to the wrong customer
+  replyText.value = "";
+  showActionProblem("");
+  takeOverButton.hidden = true;
+  leaveButton.hidden = true;
+  replyForm.hidden = true;
   chatIntro.hidden = true;
   chatView.hidden = false;
   checkForUpdates();
@@ -50,7 +80,10 @@ function makeChatRow(chat) {
   const row = makeElement("button", "chat-row", "");
   row.type = "button";
   row.dataset.userId = chat.user_id;
-  row.append(makeElement("span", "", chat.name));
+  const title = makeElement("span", "chat-title", "");
+  title.append(makeElement("span", "", chat.name));
+  title.append(makeElement("small", "hint", formatWeekTokens(chat)));
+  row.append(title);
   row.append(makeElement("span", "hint", chat.last_text));
   row.addEventListener("click", function () {
     openChat(chat);
@@ -75,6 +108,9 @@ function showChats(chats, search) {
     chatList.append(row);
     if (chat.user_id === focusedId) {
       row.focus({ preventScroll: true });
+    }
+    if (chat.user_id === openUserId) {
+      showChatName(chat);
     }
   }
   noChats.hidden = chats.length > 0 || search !== "";
@@ -194,6 +230,69 @@ function showNewMessages(messages) {
   }
 }
 
+function showTakeover(takeoverName) {
+  const isTakenOver = takeoverName !== "";
+  takeOverButton.hidden = isTakenOver;
+  leaveButton.hidden = !isTakenOver;
+  replyForm.hidden = !isTakenOver;
+  leaveButton.textContent = `Leave (${takeoverName})`;
+}
+
+// Returns true when the server accepted the action
+async function postAction(path, values) {
+  showActionProblem("");
+  const headers = { "X-CSRFToken": chatView.dataset.csrfToken };
+
+  let response;
+  try {
+    response = await fetch(path, { method: "POST", headers: headers, body: new URLSearchParams(values) });
+  } catch (error) {
+    if (!(error instanceof TypeError)) {
+      throw error;
+    }
+    showActionProblem("Could not reach the server.");
+    return false;
+  }
+
+  // A 400 is an expired form token, and its body is an HTML page
+  if (response.status === 400) {
+    showActionProblem("Reload the page and try again.");
+  } else if (!response.ok) {
+    showActionProblem(await response.text());
+  }
+  checkForUpdates();
+  return response.ok;
+}
+
+async function takeOver(event) {
+  event.preventDefault();
+  takeoverDialog.close();
+  takeOverButton.disabled = true;
+  await postAction("/chats/takeover", { user_id: openUserId, name: takeoverName.value });
+  takeOverButton.disabled = false;
+}
+
+async function leaveChat() {
+  leaveButton.disabled = true;
+  await postAction("/chats/leave", { user_id: openUserId });
+  leaveButton.disabled = false;
+}
+
+async function sendReply(event) {
+  event.preventDefault();
+  const userId = openUserId;
+  const text = replyText.value;
+
+  sendButton.disabled = true;
+  const isSent = await postAction("/chats/reply", { user_id: userId, text: text });
+  sendButton.disabled = false;
+
+  // Anything typed or opened while sending is left alone
+  if (isSent && userId === openUserId && replyText.value === text) {
+    replyText.value = "";
+  }
+}
+
 // Returns false when checking should stop
 async function fetchUpdates() {
   const askedUserId = openUserId;
@@ -232,6 +331,9 @@ async function fetchUpdates() {
   // Another chat may have been clicked while this answer was on the way
   if (askedUserId === openUserId) {
     showNewMessages(data.messages);
+    if (askedUserId !== "") {
+      showTakeover(data.takeover_name);
+    }
   }
   return true;
 }
@@ -259,6 +361,15 @@ async function checkForUpdates() {
 }
 
 chatSearch.addEventListener("input", checkForUpdates);
+takeOverButton.addEventListener("click", function () {
+  takeoverDialog.showModal();
+});
+takeoverCancel.addEventListener("click", function () {
+  takeoverDialog.close();
+});
+takeoverForm.addEventListener("submit", takeOver);
+leaveButton.addEventListener("click", leaveChat);
+replyForm.addEventListener("submit", sendReply);
 
 document.addEventListener("visibilitychange", function () {
   if (document.hidden) {

@@ -7,7 +7,7 @@ import asyncio
 from langsmith import uuid7
 
 from sales_agent import agent
-from dependencies import make_user_id, save_message
+from dependencies import make_user_id, read_takeover, save_message
 from merchants import can_serve, list_merchants, read_secret
 
 load_dotenv()
@@ -30,6 +30,14 @@ async def reply_and_save(
     await update.message.reply_text(text, parse_mode=parse_mode)
     await asyncio.to_thread(save_message, user_id, "bot", text, usage=usage, trace_id=trace_id)
 
+async def can_bot_reply(user_id: str, takeover_before: dict | None) -> bool:
+    """False if a representative has the chat now, or had it since takeover_before was read."""
+    takeover = await asyncio.to_thread(read_takeover, user_id)
+    # When it cannot be checked, staying quiet is safer than talking over a representative
+    if takeover is None or takeover_before is None:
+        return False
+    return not takeover["is_active"] and takeover["count"] == takeover_before["count"]
+
 def find_user_id(update: Update, context: ContextTypes.DEFAULT_TYPE) -> str:
     merchant_id = context.application.bot_data["merchant_id"]
     return make_user_id(merchant_id, update.effective_user.id)
@@ -51,6 +59,9 @@ Just send me a message and I'll respond!
     """
     user_id = find_user_id(update, context)
     await save_customer_message(update, user_id, update.message.text)
+    takeover = await asyncio.to_thread(read_takeover, user_id)
+    if takeover is None or takeover["is_active"]:
+        return
     await reply_and_save(update, user_id, welcome_text)
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -66,6 +77,9 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """
     user_id = find_user_id(update, context)
     await save_customer_message(update, user_id, update.message.text)
+    takeover = await asyncio.to_thread(read_takeover, user_id)
+    if takeover is None or takeover["is_active"]:
+        return
     await reply_and_save(update, user_id, help_text, parse_mode='Markdown')
 
 
@@ -89,6 +103,10 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE, tex
     user_id = find_user_id(update, context)
     # Saved before the reply is worked out, so the admin sees it straight away
     await save_customer_message(update, user_id, user_text)
+
+    takeover = await asyncio.to_thread(read_takeover, user_id)
+    if takeover is None or takeover["is_active"]:
+        return
 
     # Checked on every message, so a merchant with no credits stops at once
     if not can_serve(merchant_id):
@@ -116,6 +134,9 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE, tex
             replies = [response]
 
         for reply in replies:
+            # A representative may have joined while the reply was being generated
+            if not await can_bot_reply(user_id, takeover):
+                return
             await send_reply(update, user_id, reply, usage, trace_id)
             # Saved on the first reply only, so the tokens are not counted twice
             usage = None
@@ -124,6 +145,8 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE, tex
     except Exception as e:
         # Details stay in the server log; the customer only sees a generic message
         print(f"Error while handling message: {e}")
+        if not await can_bot_reply(user_id, takeover):
+            return
         error_msg = "Something went wrong. Please try again with a different request."
         await reply_and_save(update, user_id, error_msg, usage=usage, trace_id=trace_id)
 

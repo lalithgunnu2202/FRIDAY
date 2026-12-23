@@ -586,6 +586,7 @@ def show_orders() -> Response:
         page=page,
         total_pages=total_pages,
         total=total,
+        cancel_count=orders.count_cancel_requests(get_orders(merchant)),
         message=ORDER_MESSAGES.get(result, ""),
         error=ORDER_ERRORS.get(result, ""),
         max_length=orders.MAX_TRACKING_LENGTH,
@@ -647,6 +648,42 @@ def update_order_tracking(order_id: str) -> Response:
     return redirect(url_for("show_orders", page=page_number, result=result))
 
 
+@app.route("/orders/<order_id>/reject-cancel", methods=["POST"])
+def reject_cancel_request(order_id: str) -> Response:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return redirect(url_for("login"))
+
+    page_number = request.form.get("page", 1, type=int)
+    order = orders.close_cancel_request(get_orders(merchant), order_id, "cancel_rejected_at")
+    result = notify_and_describe(merchant, order, "cancel_rejected")
+    return redirect(url_for("show_orders", page=page_number, result=result))
+
+
+@app.route("/orders/<order_id>/resolve-cancel", methods=["POST"])
+def resolve_cancel_request(order_id: str) -> Response:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return redirect(url_for("login"))
+
+    page_number = request.form.get("page", 1, type=int)
+    order = orders.close_cancel_request(get_orders(merchant), order_id, "cancel_resolved_at")
+    result = notify_and_describe(merchant, order, "cancel_resolved")
+    return redirect(url_for("show_orders", page=page_number, result=result))
+
+
+@app.route("/orders/<order_id>/cancel", methods=["POST"])
+def cancel_order(order_id: str) -> Response:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return redirect(url_for("login"))
+
+    page_number = request.form.get("page", 1, type=int)
+    order = orders.cancel_paid_order(get_orders(merchant), order_id)
+    result = notify_and_describe(merchant, order, "cancelled")
+    return redirect(url_for("show_orders", page=page_number, result=result))
+
+
 @app.route("/chats")
 def show_chats() -> Response:
     merchant = find_logged_in_merchant()
@@ -675,10 +712,89 @@ def show_chat_updates() -> Response | tuple[str, int]:
     if user_id:
         messages = chats.list_messages(db, user_id, request.args.get("after", ""))
 
-    response = jsonify(chats=chats.list_chats(db, search), messages=messages)
+    takeover_name = chats.find_takeover_name(db, user_id)
+    response = jsonify(chats=chats.list_chats(db, search), messages=messages, takeover_name=takeover_name)
     # Customer messages should not be kept by shared browsers or proxies
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+def send_to_customer(merchant: dict, user_id: str, text: str) -> bool:
+    """Send a Telegram message to a customer and keep a copy for the Chats page."""
+    encrypted_token = merchant.get("bot_token")
+    if not encrypted_token:
+        print("WARNING: No bot token saved, cannot message the customer.")
+        return False
+
+    try:
+        bot_token = decrypt(encrypted_token)
+    except InvalidToken:
+        print("ERROR: Could not decrypt the bot token. Check MERCHANT_ENCRYPTION_KEY.")
+        return False
+
+    # In a private chat the Telegram chat id is the customer's own id
+    chat_id = user_id.split(":")[-1]
+    sent = send_telegram_message(bot_token, chat_id, text)
+    if sent:
+        chats.save_message(mongo_client[merchant["db_name"]], user_id, text)
+    return sent
+
+
+# The three routes below are called by static/chats.js and answer with a short error text
+@app.route("/chats/takeover", methods=["POST"])
+def take_over_chat() -> tuple[str, int]:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return LOGIN_AGAIN, 401
+
+    user_id = request.form.get("user_id", "")
+    name = " ".join(request.form.get("name", "").split())
+    if not name or len(name) > chats.MAX_NAME_LENGTH:
+        return f"Enter a name of up to {chats.MAX_NAME_LENGTH} characters.", 422
+
+    db = mongo_client[merchant["db_name"]]
+    if not chats.start_takeover(db, user_id, name):
+        return "This chat is already taken over or no longer exists.", 409
+
+    if not send_to_customer(merchant, user_id, f"{name} has joined the chat."):
+        return "The bot is paused, but the customer could not be notified.", 502
+    return "", 204
+
+
+@app.route("/chats/reply", methods=["POST"])
+def reply_to_chat() -> tuple[str, int]:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return LOGIN_AGAIN, 401
+
+    user_id = request.form.get("user_id", "")
+    text = request.form.get("text", "").strip()
+    if not text or len(text) > chats.MAX_REPLY_LENGTH:
+        return f"Enter a message of up to {chats.MAX_REPLY_LENGTH} characters.", 422
+
+    name = chats.find_takeover_name(mongo_client[merchant["db_name"]], user_id)
+    if not name:
+        return "Take over the chat before replying.", 409
+
+    if not send_to_customer(merchant, user_id, f"{name}: {text}"):
+        return "The message could not be sent.", 502
+    return "", 204
+
+
+@app.route("/chats/leave", methods=["POST"])
+def leave_chat() -> tuple[str, int]:
+    merchant = find_logged_in_merchant()
+    if merchant is None:
+        return LOGIN_AGAIN, 401
+
+    user_id = request.form.get("user_id", "")
+    name = chats.end_takeover(mongo_client[merchant["db_name"]], user_id)
+    if not name:
+        return "Nobody has taken over this chat.", 409
+
+    if not send_to_customer(merchant, user_id, f"{name} has left. The assistant is back."):
+        return "The bot is back on, but the customer could not be notified.", 502
+    return "", 204
 
 
 # Called by static/chats.js when the admin opens the steps of a reply

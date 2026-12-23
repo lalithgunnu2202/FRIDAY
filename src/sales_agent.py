@@ -131,7 +131,7 @@ def follow_up(query,state:State, usage: dict):
 def answer_other(query: str, user_id: str, usage: dict) -> list:
     prompt = f"""
         You are a shopping assistant bot. You can show products, answer questions about a product,
-        place orders, take payments and list paid or unpaid orders. You cannot track shipments or handle returns.
+        place orders, cancel orders, take payments and list paid or unpaid orders. You cannot track shipments or handle returns.
 
         User message:
 
@@ -225,6 +225,8 @@ def agent(query, user_id: str, usage: dict | None = None):
         return start_orders_view(user_id)
     if result.intent == Intent.PAID_ORDERS:
         return start_paid_orders_view(user_id)
+    if result.intent == Intent.CANCEL_ORDER:
+        return start_cancel(user_id)
     if result.intent == Intent.OTHER:
         return answer_other(query, user_id, usage)
     return ["I am having trouble understanding that. Could you rephrase?"]

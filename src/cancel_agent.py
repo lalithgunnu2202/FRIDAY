@@ -3,14 +3,16 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import razorpay
+from pymongo.collection import Collection
 
-from dependencies import short_term_memory, collection_for, list_unpaid_orders, describe_order, pick_choice
+from dependencies import short_term_memory, collection_for, list_unpaid_orders, list_paid_orders, describe_order, pick_choice
 from payment_agent import get_razorpay_client, link_has_expired
 
 CANCEL_WORDS = ["cancel", "stop", "abort", "never mind"]
 BACK_WORDS = ["no", "back", "never mind"]
 MAX_CANCEL_WORDS = 6  # long messages are addresses or questions, not cancel requests
 PROMPT_TIMEOUT = timedelta(minutes=10)
+REQUEST_TAKEN_TEXT = "Your request has been taken. Our representative will speak to you soon."
 
 
 def is_cancel(text: str) -> bool:
@@ -45,6 +47,11 @@ def prompt_expired(memory: dict) -> bool:
     return age > PROMPT_TIMEOUT
 
 
+def is_shipped(order: dict) -> bool:
+    # Orders paid before shipping status existed have none saved, they are not shipped
+    return order.get("shipping_status", "processing") != "processing"
+
+
 def start_cancel(user_id: str) -> list:
     memory = short_term_memory.get(user_id) or {}
     options = []
@@ -60,8 +67,14 @@ def start_cancel(user_id: str) -> list:
         options.append(order["order_id"])
         lines.append(describe_order(order))
 
+    for order in list_paid_orders(user_id):
+        if is_shipped(order) or order.get("cancelled") == 1:
+            continue
+        options.append(order["order_id"])
+        lines.append(f"{describe_order(order)} (paid)")
+
     if not options:
-        return ["You have no unpaid orders to cancel."]
+        return ["You have no orders to cancel. Shipped orders cannot be cancelled."]
 
     numbered = [f"{number}. {line}" for number, line in enumerate(lines, start=1)]
     menu = "\n".join(numbered)
@@ -103,6 +116,23 @@ def finish_cancel(user_id: str, reply: str, memory: dict) -> Optional[list]:
     return [msg]
 
 
+def request_cancel(orders: Collection, order: dict) -> str:
+    order_id = order["order_id"]
+    shipped_text = f"Order {order_id} has already been shipped, so it cannot be cancelled."
+    if is_shipped(order):
+        return shipped_text
+
+    # Money is involved, so a person decides.
+    # The filter catches an order shipped a moment ago, and $min keeps the first request time
+    result = orders.update_one(
+        {"order_id": order_id, "shipping_status": {"$in": ["processing", None]}},
+        {"$min": {"cancel_requested_at": datetime.now(timezone.utc)}},
+    )
+    if result.matched_count == 0:
+        return shipped_text
+    return REQUEST_TAKEN_TEXT
+
+
 def cancel_order_by_id(user_id: str, order_id: str) -> str:
     orders = collection_for(user_id, "Orders")
     order = orders.find_one({"order_id": order_id})
@@ -111,11 +141,11 @@ def cancel_order_by_id(user_id: str, order_id: str) -> str:
     if order is None or order.get("user_id") != user_id:
         return "Order not found. Please check your Order ID."
 
-    if order.get("payment_status") == 1:
-        return f"Order {order_id} is already paid, so it cannot be cancelled."
-
     if order.get("cancelled") == 1:
         return f"Order {order_id} is already cancelled."
+
+    if order.get("payment_status") == 1:
+        return request_cancel(orders, order)
 
     # Cancel the link first. If Razorpay refuses (for example it was just paid),
     # we must not mark the order cancelled.
@@ -136,7 +166,8 @@ def cancel_order_by_id(user_id: str, order_id: str) -> str:
         {"$set": {"cancelled": 1}},
     )
     if result.matched_count == 0:
-        return f"Order {order_id} was just paid, so it cannot be cancelled."
+        # The payment arrived after the order was read above
+        return request_cancel(orders, order)
 
     short_term_memory.update(user_id, pay_flow_active=False)
     return f"Order {order_id} is cancelled."

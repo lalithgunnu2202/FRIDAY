@@ -11,6 +11,9 @@
   --accent: #D71920;
   --on-accent: #FFFFFF;
   --accent-glow: rgba(215, 25, 32, .35);
+  /* Unlike the accent in both themes, so the Take over button is not lost among the replies */
+  --takeover: #FFB300;
+  --on-takeover: #1A1A1A;
   --headline: linear-gradient(#36393E, #36393E);
   --accent-headline: linear-gradient(#EF4A50, #D71920);
   --product-name: #D71920;

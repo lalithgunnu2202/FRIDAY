@@ -158,7 +158,7 @@ def show_paid_order_details(user_id: str, order_id: str) -> Optional[str]:
     # Same reply for missing, not-owned and unpaid orders so ids cannot be probed
     if order is None:
         return None
-    if order.get("payment_status") != 1:
+    if order.get("payment_status") != 1 or order.get("cancelled") == 1:
         return None
 
     products = collection_for(user_id, "products")
